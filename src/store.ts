@@ -116,19 +116,18 @@ export class ProjectStore {
   }
 
   /**
-   * Moves a project into `group` and places it before `before`.
+   * Reorders a project inside `group` to position `index`.
    *
-   * `before` names the project that should end up directly below this one, or is
-   * `""` to append at the end of the group. Naming the neighbour rather than
-   * passing an index keeps the webview out of index arithmetic: an index would
-   * have to mean "position within the destination group", which changes the
-   * instant the project leaves its old group.
+   * `index` counts only that group's members with the moving project excluded, so
+   * it means the same thing before and after the move — which is what the webview
+   * can read straight off the rendered DOM.
    *
-   * The stored list is one flat array; order within a group is the relative
-   * order of its members in that array. Inserting before a named member is what
-   * carries that over without rewriting every other entry.
+   * The stored list is one flat array; the order within a group is the relative
+   * order of its members there. The project is therefore removed and reinserted
+   * between two neighbours rather than written at an array offset, so members of
+   * other groups keep their places.
    */
-  async moveProject(path: string, group: string, before: string): Promise<void> {
+  async moveProject(path: string, group: string, index: number): Promise<void> {
     const state = this.read();
     const moving = state.projects.find((entry) => entry.path === path);
     if (!moving) {
@@ -141,14 +140,17 @@ export class ProjectStore {
     const rest = state.projects.filter((entry) => entry.path !== path);
     const updated: Project = { ...moving, group };
 
-    const anchor = before === "" ? undefined : rest.find((entry) => entry.path === before);
-    if (anchor) {
-      rest.splice(rest.indexOf(anchor), 0, updated);
+    // Clamped: a drop can name a position past the end, and a stale index must not
+    // silently become `undefined` and drop the entry out of the array entirely.
+    const members = rest.filter((entry) => entry.group === group);
+    const slot = Math.max(0, Math.min(index, members.length));
+
+    if (slot < members.length) {
+      rest.splice(rest.indexOf(members[slot]), 0, updated);
     } else {
-      // Append after the group's current last member. When the group is empty
-      // the end of the array is the only sensible spot, since a group with one
-      // member renders the same wherever its entry sits in the flat list.
-      const members = rest.filter((entry) => entry.group === group);
+      // Appending goes after the group's last member. An empty group has no such
+      // neighbour, and the end of the array is the only spot that renders as
+      // "in this group" — there is nothing else to anchor against.
       const last = members.at(-1);
       if (last) {
         rest.splice(rest.indexOf(last) + 1, 0, updated);
@@ -160,24 +162,15 @@ export class ProjectStore {
     await this.write({ ...state, projects: rest });
   }
 
-  /**
-   * Moves a group before `before` in the sidebar order, or to the end when
-   * `before` is `""` or names a group that no longer exists.
-   */
-  async moveGroup(name: string, before: string): Promise<void> {
+  /** Moves `name` to position `index` among the other groups. */
+  async moveGroup(name: string, index: number): Promise<void> {
     const state = this.read();
     if (!state.groups.includes(name)) {
       return;
     }
 
     const next = state.groups.filter((entry) => entry !== name);
-    const index = before === "" ? -1 : next.indexOf(before);
-    if (index === -1) {
-      next.push(name);
-    } else {
-      next.splice(index, 0, name);
-    }
-
+    next.splice(Math.max(0, Math.min(index, next.length)), 0, name);
     await this.write({ ...state, groups: next });
   }
 

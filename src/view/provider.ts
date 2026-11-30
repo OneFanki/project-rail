@@ -17,6 +17,9 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
 
   private view: vscode.WebviewView | undefined;
 
+  /** Serialises message handling; see the comment at the subscription. */
+  private queue: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly deps: ProjectsViewDeps,
@@ -32,7 +35,16 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
     view.webview.html = this.render(view.webview);
 
     view.webview.onDidReceiveMessage((message: WebviewToHost) => {
-      void this.handle(message);
+      // Messages are handled one at a time, in the order they arrive. Two drags in
+      // quick succession each read the store, write it, then push state; run
+      // concurrently, the second read can happen before the first write lands and
+      // the earlier move is silently undone — which looks like the reorder being
+      // ignored, or a card jumping back.
+      this.queue = this.queue
+        .then(() => this.handle(message))
+        .catch(() => {
+          // A failed action must not wedge the queue for every later message.
+        });
     });
 
     // The view is torn down when the sidebar is hidden for long enough, so state
@@ -110,10 +122,10 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
         await this.deps.setProjectGroup(message.path, message.group);
         break;
       case "moveProject":
-        await this.deps.moveProject(message.path, message.group, message.before);
+        await this.deps.moveProject(message.path, message.group, message.index);
         break;
       case "moveGroup":
-        await this.deps.moveGroup(message.group, message.before);
+        await this.deps.moveGroup(message.group, message.index);
         break;
       case "toggleGroup":
         // Purely presentational: the collapse state lives in the webview, so the
@@ -244,8 +256,8 @@ export interface ProjectsViewDeps {
   deleteGroup(group: string): Promise<void>;
   moveProjectToGroup(path: string): Promise<void>;
   setProjectGroup(path: string, group: string): Promise<void>;
-  moveProject(path: string, group: string, before: string): Promise<void>;
-  moveGroup(group: string, before: string): Promise<void>;
+  moveProject(path: string, group: string, index: number): Promise<void>;
+  moveGroup(group: string, index: number): Promise<void>;
 }
 
 function createNonce(): string {
@@ -356,46 +368,43 @@ button { font-family: inherit; font-size: inherit; }
    deleted, so it gets no hover affordance beyond the collapse behaviour. */
 .group-head.default .name { font-style: italic; }
 
-/* Drop feedback. A group being dragged over gets a line above or below it when
-   the drop would reorder, and a left bar when the pointer is over its body (which
-   means "put the project at the end of this group"). */
-.group.drag-over[data-drop-position="before"]::before,
-.group.drag-over[data-drop-position="after"]::after {
-  content: "";
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--vscode-focusBorder);
-  pointer-events: none;
-  z-index: 2;
-}
-.group { position: relative; }
-.group.drag-over[data-drop-position="before"]::before { top: 0; }
-.group.drag-over[data-drop-position="after"]::after { bottom: 0; }
-.group.drag-over[data-drop-position="end"] { box-shadow: inset 2px 0 0 var(--vscode-focusBorder); }
+/* Reordering feedback.
 
-/* Insert line between two cards, drawn on the card the pointer is over. */
+   The insertion line is painted over the list instead of inserted into it. An
+   element that occupies space pushes the rows below it down on every pointermove,
+   which changes what the pointer is over and with it the slot — the indicator ends
+   up chasing itself between two positions. Overlaying keeps every row exactly
+   where the press found it, so one pointer position always resolves to one slot. */
 .card-block { position: relative; }
-.card-block.dragging { opacity: 0.4; }
-.group-head.dragging { opacity: 0.4; }
-
-.card-block::before,
-.card-block::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
+.drop-line {
+  position: fixed;
   height: 2px;
   border-radius: 1px;
   background: var(--vscode-focusBorder);
-  opacity: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 10;
 }
-.card-block.drop-above::before { opacity: 1; top: -1px; }
-.card-block.drop-below::after { opacity: 1; bottom: -1px; }
+
+/* The dragged card is dimmed but stays in place: it is the reference the other
+   cards are measured against, and hiding it would let the list jump under the
+   pointer. */
+.dragging {
+  opacity: 0.45;
+  transition: opacity 90ms ease;
+}
+
+/* A collapsed group cannot show a line between rows, so its header takes a ring
+   instead — the drop appends to that group. */
+.group.drop-into > .group-head {
+  background: var(--vscode-list-dropBackground, var(--vscode-list-hoverBackground));
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
+}
+
+/* While a card is being dragged, text selection would fight the pointer. */
+body.reordering { cursor: grabbing; user-select: none; }
+body.reordering .card { cursor: grabbing; }
+body.reordering .group-head { cursor: grabbing; }
 
 .group-body { padding-left: 2px; }
 .group.collapsed .group-body { display: none; }
@@ -427,7 +436,6 @@ button { font-family: inherit; font-size: inherit; }
 .card:focus-visible { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
 .card.current { background: var(--vscode-list-inactiveSelectionBackground); }
 .card.missing { opacity: 0.6; }
-.card.dragging { opacity: 0.4; }
 
 /* An expanded card keeps its own surface while the worktrees below are visibly
    subordinate: without this the child rows sit on the same background as the
@@ -822,9 +830,9 @@ function render() {
     }
     section.appendChild(body);
     list.appendChild(section);
-
-    attachDropTarget(section, group.name);
   }
+
+  list.dataset.filtering = query === "" ? "0" : "1";
 
   if (shown === 0 && state.total > 0) {
     empty.hidden = false;
@@ -839,148 +847,280 @@ function render() {
   empty.hidden = true;
 }
 
-// Drag payloads carry a kind prefix so a dragged group cannot be mistaken for a
-// project (and vice versa) when it lands on the other kind of target.
-const DRAG_PROJECT = "project:";
-const DRAG_GROUP = "group:";
-
-function dragKind(payload) {
-  if (payload.startsWith(DRAG_PROJECT)) return "project";
-  if (payload.startsWith(DRAG_GROUP)) return "group";
-  return "";
-}
-
-function dragValue(payload) {
-  const colon = payload.indexOf(":");
-  return colon === -1 ? "" : payload.slice(colon + 1);
-}
-
 /**
- * Makes a group section accept drops.
+ * Pointer-driven reordering.
  *
- * Dropping below the last card appends to the group; dropping on a card inserts
- * above or below it depending on which half of the card the pointer is over. The
- * destination always comes from the pointer, so nothing prompts.
+ * The HTML5 drag-and-drop API was tried first and replaced wholesale, because it
+ * fails in ways that tuning cannot fix:
+ *
+ * - dragover fires a handful of times per second at best, so the indicator and
+ *   the pointer drift apart and the drop lands somewhere the user did not aim at.
+ * - There is no drop event when the pointer leaves the webview, when the gesture
+ *   is cancelled, or when dragstart fired but nothing followed — the list then
+ *   keeps its dragged styling, and a faded card reads as a missing one.
+ * - The drag image is a static screenshot taken before any indicator exists, so
+ *   nothing on screen shows where the card will land.
+ *
+ * A pointer gesture is explicit: a press becomes a drag only after the pointer
+ * travels a few pixels, every move recomputes the insertion slot, and release
+ * reads the slot recorded during the last move instead of recomputing it. What is
+ * drawn and what is saved therefore cannot disagree.
+ *
+ * The dragged element never moves during the gesture. Nothing but the insertion
+ * line changes, so the boxes the slot is computed from stay put and one pointer
+ * position always maps to one slot — no oscillation between two neighbours, which
+ * is what made the drag-and-drop version feel like it fought the pointer.
  */
-function attachDropTarget(section, groupName) {
-  let depth = 0;
-  let marked = null;
+function installDragController() {
+  /** The press in progress, before it has travelled far enough to be a drag. */
+  let press = null;
+  /** The drag in progress, once the threshold has been passed. */
+  let drag = null;
+  let indicator = null;
+  /** Set for the one click that follows a drag; see onPointerUp. */
+  let swallowClick = false;
 
-  const clearMark = () => {
-    if (marked) {
-      marked.classList.remove("drop-above", "drop-below");
-      marked = null;
+  const THRESHOLD = 4;
+
+  const dropLine = () => {
+    if (!indicator) {
+      indicator = document.createElement("div");
+      indicator.className = "drop-line";
+      indicator.setAttribute("aria-hidden", "true");
     }
-    section.classList.remove("drag-over");
-    section.dataset.dropPosition = "";
-    section.dataset.dropTarget = "";
+    return indicator;
   };
 
-  section.addEventListener("dragenter", (event) => {
-    event.preventDefault();
-    depth += 1;
-  });
+  const removeLine = () => {
+    if (indicator) {
+      indicator.remove();
+      indicator = null;
+    }
+  };
 
-  section.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
+  const clearHighlights = () => {
+    for (const element of list.querySelectorAll(".dragging, .drop-into")) {
+      element.classList.remove("dragging", "drop-into");
+    }
+  };
 
-    // The dragged element records its kind on <body>: dataTransfer contents are
-    // unreadable during dragover on most platforms, so the payload itself cannot
-    // be inspected until the drop.
-    const kind = dragKind(document.body.dataset.dragging || "");
-    const rect = section.getBoundingClientRect();
+  const end = () => {
+    press = null;
+    drag = null;
+    removeLine();
+    document.body.classList.remove("reordering");
+    clearHighlights();
+  };
 
-    if (kind === "group") {
-      clearMark();
-      section.classList.add("drag-over");
-      section.dataset.dropPosition =
-        event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+  /** The rows a dragged card is ordered against, in document order. */
+  const rowsOf = (section) =>
+    [...section.querySelectorAll(":scope > .group-body > .card-block")].filter(
+      (entry) => entry !== drag.node,
+    );
+
+  const sectionsOf = () =>
+    [...list.querySelectorAll(":scope > .group")].filter(
+      (entry) => entry !== drag.node && entry.dataset.group !== "",
+    );
+
+  const slotFor = (siblings, y) => {
+    for (const [index, entry] of siblings.entries()) {
+      const box = entry.getBoundingClientRect();
+      if (y < box.top + box.height / 2) return index;
+    }
+    return siblings.length;
+  };
+
+  /**
+   * Draws the insertion line at the boundary the slot describes.
+   *
+   * The line is positioned from the neighbouring rows' boxes rather than inserted
+   * among them, so it never changes the layout it is describing.
+   */
+  const showLine = (container, siblings, slot) => {
+    const line = dropLine();
+    if (!line.isConnected) document.body.appendChild(line);
+
+    const before = siblings[slot];
+    const after = siblings[slot - 1];
+    const reference = before || after;
+    if (!reference) {
+      line.style.display = "none";
+      return;
+    }
+    line.style.display = "";
+
+    // Placed on the boundary: the top edge of the row the card would land above,
+    // or the bottom edge of the last row when appending.
+    const box = reference.getBoundingClientRect();
+    const y = before ? box.top : box.bottom;
+    const horizontal = container.getBoundingClientRect();
+    line.style.left = horizontal.left + 4 + "px";
+    line.style.width = Math.max(0, horizontal.width - 8) + "px";
+    line.style.top = y - 1 + "px";
+  };
+
+  const onPointerDown = (event) => {
+    if (event.button !== 0) return;
+    // Search results are a filtered view of the list: an index taken from it
+    // would not mean the same thing to the host, so reordering waits until the
+    // filter is cleared.
+    if (search.value.trim() !== "") return;
+
+    const card = event.target.closest(".card");
+    const head = event.target.closest(".group-head");
+    const source = card || head;
+    if (!source) return;
+    // The badge folds the worktrees out and the menu button opens a menu; a
+    // press on either is a click, never the start of a reorder.
+    if (event.target.closest(".badge.toggle, .more")) return;
+    // The ungrouped bucket always renders last, so it has no order to change.
+    if (head && head.closest(".group").classList.contains("default")) return;
+
+    press = {
+      source,
+      kind: card ? "project" : "group",
+      value: card ? card.dataset.path : head.closest(".group").dataset.group,
+      x: event.clientX,
+      y: event.clientY,
+    };
+
+    // Attached on the press, not once the drag starts: the move that passes the
+    // threshold is the same move that has to start the drag, so the listener must
+    // already be there to see it.
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+  };
+
+  const start = () => {
+    const node =
+      press.kind === "project"
+        ? press.source.closest(".card-block")
+        : press.source.closest(".group");
+    drag = { ...press, node, slot: null, container: null };
+    node.classList.add("dragging");
+    document.body.classList.add("reordering");
+    closeMenu();
+  };
+
+  const onPointerMove = (event) => {
+    if (!drag) {
+      if (!press) return;
+      // A button released outside the webview never delivers its pointerup, so a
+      // move with no buttons pressed has to disarm the pending press.
+      if (event.buttons === 0) {
+        press = null;
+        return;
+      }
+      if (Math.abs(event.clientX - press.x) + Math.abs(event.clientY - press.y) < THRESHOLD) {
+        return;
+      }
+      start();
+    }
+
+    // Autoscroll near either edge: the sidebar is often taller than the window,
+    // and reaching a card out of view must not require letting go first.
+    const margin = 24;
+    if (event.clientY < margin) window.scrollBy(0, -14);
+    else if (event.clientY > window.innerHeight - margin) window.scrollBy(0, 14);
+
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    const section = under && under.closest(".group");
+    if (!section) {
+      // Outside any group: no slot, so releasing here is a no-op instead of a
+      // move to some fallback position the user never aimed at.
+      drag.slot = null;
+      drag.container = null;
+      removeLine();
+      for (const element of list.querySelectorAll(".drop-into")) {
+        element.classList.remove("drop-into");
+      }
       return;
     }
 
-    if (kind !== "project") return;
-
-    const block = event.target.closest(".card-block");
-    if (block && section.contains(block)) {
-      if (marked !== block) {
-        if (marked) marked.classList.remove("drop-above", "drop-below");
-        marked = block;
-      }
-      const box = block.getBoundingClientRect();
-      const above = event.clientY < box.top + box.height / 2;
-      block.classList.toggle("drop-above", above);
-      block.classList.toggle("drop-below", !above);
-      section.dataset.dropPosition = above ? "above" : "below";
-      section.dataset.dropTarget = block.dataset.path;
+    if (drag.kind === "group") {
+      const siblings = sectionsOf();
+      drag.container = list;
+      drag.slot = slotFor(siblings, event.clientY);
+      showLine(list, siblings, drag.slot);
       return;
     }
 
-    // Not over a card: drop goes to the end of this group.
-    clearMark();
-    section.classList.add("drag-over");
-    section.dataset.dropPosition = "end";
-    section.dataset.dropTarget = "";
-  });
-
-  section.addEventListener("dragleave", () => {
-    depth -= 1;
-    if (depth <= 0) {
-      depth = 0;
-      clearMark();
+    for (const element of list.querySelectorAll(".drop-into")) {
+      element.classList.remove("drop-into");
     }
-  });
 
-  section.addEventListener("drop", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    depth = 0;
-
-    const position = section.dataset.dropPosition;
-    const target = section.dataset.dropTarget;
-    clearMark();
-
-    const payload = event.dataTransfer.getData("text/plain");
-    const kind = dragKind(payload);
-    const value = dragValue(payload);
-
-    if (kind === "group") {
-      // The protocol takes only "before", so an "after" drop becomes "before the
-      // next group" — which is the same place.
-      const names = state.groups.map((group) => group.name);
-      const index = names.indexOf(groupName);
-      const before =
-        position === "before" ? groupName : index >= 0 ? (names[index + 1] ?? "") : "";
-      if (value !== groupName) {
-        vscode.postMessage({ type: "moveGroup", group: value, before });
-      }
+    if (section.classList.contains("collapsed")) {
+      // A collapsed group has no rows to aim between, so the header itself is the
+      // target and the card goes to the end of that group.
+      drag.container = section;
+      drag.slot = rowsOf(section).length;
+      removeLine();
+      section.classList.add("drop-into");
       return;
     }
 
-    if (kind === "project") {
-      // Dropping on the upper half of a card means "before that card"; the lower
-      // half means "before the one after it", which is an append when it is last.
-      let before = "";
-      if (target) {
-        const members = currentGroupProjects(groupName);
-        const targetIndex = members.findIndex((project) => project.path === target);
-        if (position === "above") {
-          before = target;
-        } else if (targetIndex >= 0) {
-          before = members[targetIndex + 1] ? members[targetIndex + 1].path : "";
-        }
-      }
-      if (value !== before) {
-        vscode.postMessage({ type: "moveProject", path: value, group: groupName, before });
-      }
-    }
-  });
-}
+    const siblings = rowsOf(section);
+    drag.container = section;
+    drag.slot = slotFor(siblings, event.clientY);
+    showLine(section, siblings, drag.slot);
+  };
 
-/** Projects currently rendered in a group, in order. */
-function currentGroupProjects(groupName) {
-  const group = state.groups.find((entry) => entry.name === groupName);
-  return group ? group.projects : [];
+  const onPointerUp = () => {
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
+
+    const finished = drag;
+    const wasDrag = finished !== null;
+    const dropped = Boolean(finished && finished.container && finished.slot !== null);
+    end();
+
+    if (wasDrag) {
+      // A drag that starts and ends on the same card still produces a click once
+      // the button comes up. Without this the card would open the project the
+      // moment the user finished nudging it, which is the opposite of what a
+      // reorder means. The flag is consumed by the next click, whenever it comes.
+      swallowClick = true;
+      setTimeout(() => {
+        swallowClick = false;
+      }, 0);
+    }
+
+    if (!dropped) return;
+
+    if (finished.kind === "group") {
+      vscode.postMessage({ type: "moveGroup", group: finished.value, index: finished.slot });
+      return;
+    }
+
+    // The slot counts only that group's rows with the dragged card excluded, which
+    // is exactly the index it should occupy once removed and reinserted.
+    vscode.postMessage({
+      type: "moveProject",
+      path: finished.value,
+      group: finished.container.dataset.group,
+      index: finished.slot,
+    });
+  };
+
+  list.addEventListener("pointerdown", onPointerDown);
+  // Capture phase so the card's own click handler — which opens the project —
+  // never sees the click that a finished drag leaves behind.
+  list.addEventListener(
+    "click",
+    (event) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.stopPropagation();
+      event.preventDefault();
+    },
+    true,
+  );
+  // A blur (window switched away, devtools opened) delivers no pointerup, so the
+  // gesture is abandoned here rather than left half-finished on screen.
+  window.addEventListener("blur", end);
 }
 
 function buildGroupHead(group, count, isCollapsed) {
@@ -988,6 +1128,7 @@ function buildGroupHead(group, count, isCollapsed) {
   head.className = "group-head";
   if (isCollapsed) head.classList.add("collapsed");
   if (group.isDefault) head.classList.add("default");
+  head.dataset.reorder = group.isDefault ? "none" : "group";
 
   const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   chevron.setAttribute("class", "chevron");
@@ -1026,22 +1167,10 @@ function buildGroupHead(group, count, isCollapsed) {
   });
 
   // The ungrouped bucket always renders last, so it is not draggable; the others
-  // reorder by dragging the header.
+  // reorder by dragging the header. The gesture itself is handled by the one
+  // pointer controller bound to the list.
   if (!group.isDefault) {
-    head.draggable = true;
-    head.dataset.dragPayload = DRAG_GROUP + group.name;
-    head.addEventListener("dragstart", (event) => {
-      event.stopPropagation();
-      event.dataTransfer.setData("text/plain", DRAG_GROUP + group.name);
-      event.dataTransfer.effectAllowed = "move";
-      document.body.dataset.dragging = DRAG_GROUP + group.name;
-      head.classList.add("dragging");
-      closeMenu();
-    });
-    head.addEventListener("dragend", () => {
-      head.classList.remove("dragging");
-      document.body.dataset.dragging = "";
-    });
+    head.dataset.reorder = "group";
   }
 
   return head;
@@ -1051,13 +1180,10 @@ function buildCard(project, worktrees, forceExpanded) {
   const card = document.createElement("div");
   card.className = "card";
   card.dataset.path = project.path;
-  // Read by the drop target during dragover, where dataTransfer.getData returns
-  // an empty string on most platforms.
-  card.dataset.dragPayload = DRAG_PROJECT + project.path;
+  card.dataset.reorder = "project";
   card.tabIndex = 0;
   card.setAttribute("role", "option");
   card.setAttribute("aria-selected", project.current ? "true" : "false");
-  card.draggable = true;
   if (project.current) card.classList.add("current");
   if (!project.exists) card.classList.add("missing");
   card.title = project.path;
@@ -1145,33 +1271,19 @@ function buildCard(project, worktrees, forceExpanded) {
     menuOwner = "card";
   });
 
-  card.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", DRAG_PROJECT + project.path);
-    event.dataTransfer.effectAllowed = "move";
-    // Readable during dragover, unlike the dataTransfer payload, which lets the
-    // drop target show the right indicator before the drop happens.
-    document.body.dataset.dragging = DRAG_PROJECT + project.path;
-    card.classList.add("dragging");
-    closeMenu();
-  });  card.addEventListener("dragend", () => {
-    card.classList.remove("dragging");
-    document.body.dataset.dragging = "";
-  });
-
   card.append(badge, text, more);
 
-  if (!hasWorktrees) {
-    return card;
-  }
-
-  // A wrapper so the card and its worktrees can be laid out as one block while
-  // the card itself keeps its rounded corners and hover state.
+  // Every project gets the wrapper, with or without worktrees. Returning the
+  // bare card for the common case made the block a shape that only half the
+  // list had, and every hit test written against it silently skipped the rest.
   const wrapper = document.createElement("div");
   wrapper.className = "card-block";
   wrapper.dataset.path = project.path;
   wrapper.appendChild(card);
-  wrapper.appendChild(buildWorktreeList(project, worktrees));
 
+  if (hasWorktrees) {
+    wrapper.appendChild(buildWorktreeList(project, worktrees));
+  }
   if (forceExpanded || expandedWorktrees.has(project.path)) {
     wrapper.classList.add("expanded");
     card.setAttribute("aria-expanded", "true");
@@ -1388,6 +1500,7 @@ function closeMenu() {
   menuOwner = null;
 }
 
+installDragController();
 render();
 vscode.postMessage({ type: "ready" });
 `;

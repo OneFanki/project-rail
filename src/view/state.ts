@@ -6,7 +6,7 @@ import type { Project } from "../types";
 import { type ParsedWorktree, toWorktreeEntries } from "../worktree";
 
 /** Reads the worktree list for one project. Injected so tests need no git. */
-export type WorktreeReader = (projectPath: string) => ParsedWorktree[];
+export type WorktreeReader = (projectPath: string) => ParsedWorktree[] | Promise<ParsedWorktree[]>;
 
 export interface BuildStateOptions {
   /** True when a folder is already open in the current window. */
@@ -96,15 +96,18 @@ async function toViewItem(
   toEntries: typeof toWorktreeEntries,
 ): Promise<ProjectViewItem> {
   const name = defaultNameFor(project.path);
-  const exists = await isDirectory(project.path);
+  const [exists, linked] = await Promise.all([
+    isDirectory(project.path),
+    Promise.resolve(isLinkedWorktree(project.path)),
+  ]);
 
   // A linked worktree is only marked. Expanding it would list the siblings that
   // belong to the same repository root, which is not the hierarchy the card
   // implies.
-  const worktree = exists && !isLinkedWorktree(project.path);
-  const worktrees = worktree
-    ? toEntries(project.path, readWorktrees(project.path), currentFolder)
-    : [];
+  const worktrees =
+    exists && !linked
+      ? toEntries(project.path, await readWorktrees(project.path), currentFolder)
+      : [];
 
   return {
     path: project.path,
@@ -114,7 +117,7 @@ async function toViewItem(
     exists,
     current: currentFolder !== undefined && isSamePath(currentFolder, project.path),
     worktrees,
-    isWorktree: isLinkedWorktree(project.path),
+    isWorktree: linked,
   };
 }
 

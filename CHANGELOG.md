@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.1.2]
+
+- **Reordering was rebuilt on pointer events.** The previous version used the HTML5 drag-and-drop
+  API, which could not be made reliable inside a sidebar:
+  - A card without worktrees was not wrapped in the block that the drop target measured against, so
+    the common case could neither be dragged nor dropped onto. Dragging the second card above the
+    first — the ordinary way to move something to the top — did nothing.
+  - The drop position was recomputed from the pointer at release time, using an indicator that took
+    up layout space. Every move shifted the rows under the pointer, so the target flickered between
+    two neighbours and the drop landed wherever the pointer happened to be at that instant.
+  - There is no drop event when the pointer leaves the webview or the drag is cancelled, so a gesture
+    could end with nothing sent while the card stayed dimmed — indistinguishable from a lost project.
+
+  Dragging now starts only after the pointer travels a few pixels, the insertion line is painted over
+  the list instead of pushing it around, the target is recorded as the pointer moves rather than
+  guessed at release, and the order is read from what is on screen. The card that follows a finished
+  drag no longer counts as a click, so a reorder never opens the project by accident.
+- The list scrolls automatically when dragging near the top or bottom edge.
+- Worktree listings are read asynchronously. Reading them blocked the extension host, so a reorder
+  could be applied but not painted until every repository had answered — the order appeared to change
+  a moment after the drop.
+- Messages from the sidebar are handled one at a time. Two quick drags used to read and write the
+  stored list concurrently, so the second write could silently undo the first.
+
 ## [0.1.1]
 
 - **Git worktrees are listed under their project.** Hovering a project's badge swaps its initials for

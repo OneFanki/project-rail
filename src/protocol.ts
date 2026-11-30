@@ -103,13 +103,17 @@ export type WebviewToHost =
    */
   | { type: "moveToGroup"; path: string }
   /**
-   * Moves a project into `group` and places it before `before` (a project path,
-   * or `""` for the end of the group). Sent by drag and drop, where the pointer
-   * already said both the destination and the position.
+   * Moves a project into `group` at position `index`, counted among that group's
+   * members with the project itself excluded. Sent by drag and drop, where the
+   * pointer already said both the destination and the position.
+   *
+   * An index rather than "insert before this path": a neighbour path is ambiguous
+   * when the neighbour is the dragged project itself, and when the project moves
+   * between groups the neighbour's own index shifts as it leaves.
    */
-  | { type: "moveProject"; path: string; group: string; before: string }
-  /** Moves a group before `before` (a group name, or `""` for the end). */
-  | { type: "moveGroup"; group: string; before: string }
+  | { type: "moveProject"; path: string; group: string; index: number }
+  /** Moves `group` to position `index` among the draggable groups. */
+  | { type: "moveGroup"; group: string; index: number }
   | { type: "setGroup"; path: string; group: string }
   | { type: "toggleGroup"; group: string };
 

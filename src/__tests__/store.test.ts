@@ -60,42 +60,65 @@ describe("add", () => {
 describe("moveProject", () => {
   const base = () => makeStore([at("a", "g"), at("b", "g"), at("c", "g")], ["g"]);
 
-  it("moves a project before another", async () => {
+  it("moves a project to the front", async () => {
     const store = base();
-    await store.moveProject("C:\\p\\c", "g", "C:\\p\\a");
-    assert.deepEqual(names(store, "g"), ["c", "a", "b"]);
+    await store.moveProject("C:\\p\\b", "g", 0);
+    assert.deepEqual(names(store, "g"), ["b", "a", "c"]);
   });
 
-  it("appends when there is no anchor", async () => {
+  it("moves the second project above the first", async () => {
+    // The reported bug: dropping the second card on the first did nothing
+    // because the position was read from the wrong element.
     const store = base();
-    await store.moveProject("C:\\p\\a", "g", "");
+    await store.moveProject("C:\\p\\b", "g", 0);
+    assert.deepEqual(names(store, "g"), ["b", "a", "c"]);
+  });
+
+  it("appends when the index is past the end", async () => {
+    const store = base();
+    await store.moveProject("C:\\p\\a", "g", 3);
     assert.deepEqual(names(store, "g"), ["b", "c", "a"]);
   });
 
-  it("moves across groups, landing before the anchor", async () => {
+  it("clamps a negative index to the front", async () => {
+    const store = base();
+    await store.moveProject("C:\\p\\c", "g", -5);
+    assert.deepEqual(names(store, "g"), ["c", "a", "b"]);
+  });
+
+  it("keeps every project when an index is out of range", async () => {
+    // An out-of-range index must never splice the entry out of the list, which
+    // is what made a project look like it had disappeared.
+    const store = base();
+    await store.moveProject("C:\\p\\b", "g", 99);
+    assert.equal(store.list().length, 3);
+    assert.deepEqual(names(store, "g").sort(), ["a", "b", "c"]);
+  });
+
+  it("moves across groups, landing at the requested position", async () => {
     const store = makeStore([at("a", "one"), at("b", "two"), at("c", "two")], ["one", "two"]);
-    await store.moveProject("C:\\p\\a", "two", "C:\\p\\c");
+    await store.moveProject("C:\\p\\a", "two", 1);
     assert.deepEqual(names(store, "two"), ["b", "a", "c"]);
     assert.deepEqual(names(store, "one"), []);
   });
 
   it("creates the destination group when it does not exist yet", async () => {
     const store = makeStore([at("a")], []);
-    await store.moveProject("C:\\p\\a", "new", "");
+    await store.moveProject("C:\\p\\a", "new", 0);
     assert.deepEqual(store.groups(), ["new"]);
     assert.deepEqual(names(store, "new"), ["a"]);
   });
 
   it("is a no-op for a project that is not in the list", async () => {
     const store = base();
-    await store.moveProject("C:\\p\\missing", "g", "C:\\p\\a");
+    await store.moveProject("C:\\p\\missing", "g", 0);
     assert.deepEqual(names(store, "g"), ["a", "b", "c"]);
   });
 
   // The ungrouped bucket is addressed by the empty group name.
   it("moves a project into the ungrouped bucket", async () => {
     const store = base();
-    await store.moveProject("C:\\p\\a", "", "");
+    await store.moveProject("C:\\p\\a", "", 0);
     assert.deepEqual(names(store, ""), ["a"]);
     assert.deepEqual(names(store, "g"), ["b", "c"]);
   });
@@ -104,33 +127,33 @@ describe("moveProject", () => {
 describe("moveGroup", () => {
   const base = () => makeStore([], ["one", "two", "three"]);
 
-  it("moves a group before another", async () => {
+  it("moves a group to the front", async () => {
     const store = base();
-    await store.moveGroup("three", "one");
+    await store.moveGroup("three", 0);
     assert.deepEqual(store.groups(), ["three", "one", "two"]);
   });
 
   it("moves a group to the end", async () => {
     const store = base();
-    await store.moveGroup("one", "");
+    await store.moveGroup("one", 2);
     assert.deepEqual(store.groups(), ["two", "three", "one"]);
   });
 
   it("ignores a group that does not exist", async () => {
     const store = base();
-    await store.moveGroup("ghost", "one");
+    await store.moveGroup("ghost", 0);
     assert.deepEqual(store.groups(), ["one", "two", "three"]);
   });
 
-  it("treats an unknown anchor as the end", async () => {
+  it("clamps an index past the end", async () => {
     const store = base();
-    await store.moveGroup("one", "gone");
+    await store.moveGroup("one", 99);
     assert.deepEqual(store.groups(), ["two", "three", "one"]);
   });
 
   it("keeps project membership intact", async () => {
     const store = makeStore([at("a", "one"), at("b", "two")], ["one", "two"]);
-    await store.moveGroup("two", "one");
+    await store.moveGroup("two", 0);
     assert.deepEqual(store.groups(), ["two", "one"]);
     assert.deepEqual(names(store, "two"), ["b"]);
     assert.deepEqual(names(store, "one"), ["a"]);

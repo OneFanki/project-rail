@@ -42,17 +42,21 @@ Click the Project Rail icon in the activity bar.
 
 ### Working with projects
 
-| Action                     | How                                                                         |
-| -------------------------- | --------------------------------------------------------------------------- |
-| Open in the current window | Click the card, or right-click → _Open in current window_                   |
-| Open in a new window       | Right-click → _Open in new window_, or middle-click                         |
-| Move to a group            | Drag it anywhere in the target group, or right-click → _Move to group..._   |
-| Reorder projects           | Drag onto the upper or lower half of another card to land above or below it |
-| Reorder groups             | Drag a group header above or below another group                            |
-| Reveal the folder          | Right-click → _Reveal in file explorer_                                     |
-| Remove from the list       | Right-click → _Remove from list_ (the folder is not deleted)                |
-| Collapse a group           | Click its header                                                            |
-| Rename or delete a group   | Right-click the group header                                                |
+| Action                     | How                                                          |
+| -------------------------- | ------------------------------------------------------------ |
+| Open in the current window | Click the card, or right-click → _Open in current window_    |
+| Open in a new window       | Right-click → _Open in new window_, or middle-click          |
+| Move to a group            | Drag it onto the target group, or right-click → _Move to group..._ |
+| Reorder projects           | Drag a card; the insertion line shows where it will land     |
+| Reorder groups             | Drag a group header above or below another group             |
+| Reveal the folder          | Right-click → _Reveal in file explorer_                      |
+| Remove from the list       | Right-click → _Remove from list_ (the folder is not deleted) |
+| Collapse a group           | Click its header                                             |
+| Rename or delete a group   | Right-click the group header                                 |
+
+A drag only starts once the pointer has travelled a few pixels, so a click with a shaky hand is
+still a click; and a finished reorder no longer opens the project it moved. Dragging near an edge
+scrolls the list, and dropping onto a group header appends to that group.
 
 Newly added projects go to the end of the list, so existing cards never shift down.
 

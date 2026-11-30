@@ -1,6 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 /** One `worktree` block from `git worktree list --porcelain`. */
 export interface ParsedWorktree {
@@ -162,6 +165,9 @@ const CACHE_TTL_MS = 5_000;
 
 const cache = new Map<string, { at: number; entries: ParsedWorktree[] }>();
 
+/** Reads in flight, so a burst of pushes shares one git process per project. */
+const pending = new Map<string, Promise<ParsedWorktree[]>>();
+
 /**
  * Reads the worktree list for one project, cached briefly.
  *
@@ -170,33 +176,48 @@ const cache = new Map<string, { at: number; entries: ParsedWorktree[] }>();
  * created and removed by hand while the panel is open, and a stale list is more
  * confusing than a slightly slower refresh.
  *
+ * Asynchronous on purpose: `execFileSync` blocks the extension host's event loop,
+ * and a dozen repositories each costing a process start turned every reorder into
+ * a stutter of several hundred milliseconds — with the list already re-sent but
+ * not yet painted, which read as "the order changes a moment later".
+ *
  * Returns an empty list when the folder is not a git repository, has no `git`
  * executable, or git fails for any other reason: the feature is additive, so a
  * project that cannot be inspected is simply shown without worktrees.
  */
-export function readWorktrees(projectPath: string, now = Date.now()): ParsedWorktree[] {
+export async function readWorktrees(
+  projectPath: string,
+  now = Date.now(),
+): Promise<ParsedWorktree[]> {
   const cached = cache.get(projectPath);
   if (cached && now - cached.at < CACHE_TTL_MS) {
     return cached.entries;
   }
 
-  let entries: ParsedWorktree[] = [];
-  try {
-    const output = execFileSync("git", ["-C", projectPath, "worktree", "list", "--porcelain"], {
-      encoding: "utf8",
-      timeout: 5_000,
-      windowsHide: true,
-      // A repository the user has not trusted produces noise on stderr; the
-      // exit code is what matters here.
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    entries = parseWorktreeList(output);
-  } catch {
-    entries = [];
+  // A read already in flight for this path is shared rather than duplicated: the
+  // list is pushed on every message, and dragging sends several in a row.
+  const inflight = pending.get(projectPath);
+  if (inflight) {
+    return inflight;
   }
 
-  cache.set(projectPath, { at: now, entries });
-  return entries;
+  // A repository the user has not trusted writes warnings to stderr; only the
+  // exit code matters here, and a failure is caught below.
+  const read = execFileAsync("git", ["-C", projectPath, "worktree", "list", "--porcelain"], {
+    encoding: "utf8",
+    timeout: 5_000,
+    windowsHide: true,
+  })
+    .then(({ stdout }) => parseWorktreeList(stdout))
+    .catch(() => [] as ParsedWorktree[])
+    .then((entries) => {
+      cache.set(projectPath, { at: now, entries });
+      pending.delete(projectPath);
+      return entries;
+    });
+
+  pending.set(projectPath, read);
+  return read;
 }
 
 /** Drops cached listings so the next render re-reads git. */

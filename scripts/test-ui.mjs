@@ -225,107 +225,197 @@ results.groupHeaders = scenario(
 `,
 );
 
-// 5. Dropping a project on an empty group appends it there.
+// 5-9. Reordering is driven with real pointer events, the way a mouse produces
+// them: a press, a move past the threshold, a move onto the target, then release.
+// Dispatching DragEvents directly was what let the previous bugs hide — the
+// gestures were never real, so nothing caught the case where the pointer never
+// produced a drop.
+
+// Shared by every drag scenario below: a synthetic pointer press/move/release
+// sequence on whatever element is at the given coordinates.
+const DRAG_HELPERS = `
+  const pointer = (type, x, y, extra) => new PointerEvent(type, Object.assign({
+    bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y,
+    pointerId: 1, pointerType: "mouse", isPrimary: true, button: type === "pointermove" ? -1 : 0,
+    buttons: type === "pointerup" ? 0 : 1
+  }, extra || {}));
+
+  const press = (target, x, y) => target.dispatchEvent(pointer("pointerdown", x, y));
+
+  // Every real drag goes through at least one move that clears the threshold
+  // before it reaches the target, so the tests do the same.
+  const dragTo = (x, y, steps) => {
+    const from = window.__dragOrigin || {x, y};
+    const count = steps || 3;
+    for (let i = 1; i <= count; i++) {
+      const at = {x: from.x + (x - from.x) * i / count, y: from.y + (y - from.y) * i / count};
+      document.dispatchEvent(pointer("pointermove", at.x, at.y));
+    }
+  };
+
+  const release = (x, y) => {
+    document.dispatchEvent(pointer("pointerup", x, y));
+    window.dispatchEvent(pointer("pointerup", x, y));
+  };
+
+  const moves = () => window.__messages.filter(m => m.type === "moveProject");
+  const groupMoves = () => window.__messages.filter(m => m.type === "moveGroup");
+  const midOf = (element) => {
+    const box = element.getBoundingClientRect();
+    return {x: box.left + box.width / 2, y: box.top + box.height / 2, box};
+  };
+`;
+
+// 5. The reported bug: dragging the second card above the first.
+results.dragSecondAboveFirst = scenario(
+  "dragsecond",
+  `${DRAG_HELPERS}
+  const blocks = [...document.querySelectorAll(".group[data-group='Work'] .card-block")];
+  const source = blocks[1];
+  const target = blocks[0];
+  const at = midOf(source);
+  const to = midOf(target);
+  window.__dragOrigin = at;
+  press(source.querySelector(".card"), at.x, at.y);
+  // A quarter into the first card: the upper half, so "insert above".
+  dragTo(to.x, to.box.top + 4);
+  results.lineShown = document.querySelectorAll(".drop-line").length;
+  results.lineAboveTarget = (() => {
+    const line = document.querySelector(".drop-line");
+    if (!line) return false;
+    // The line is painted over the list, so it is checked geometrically: it has
+    // to sit on the target's top edge rather than in document order.
+    const lineBox = line.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    return Math.abs(lineBox.top - box.top) <= 2 && lineBox.width > 0;
+  })();
+  release(to.x, to.box.top + 4);
+  const sent = moves();
+  results.count = sent.length;
+  results.path = sent[0] && sent[0].path;
+  results.index = sent[0] && sent[0].index;
+  results.group = sent[0] && sent[0].group;
+  results.sourcePath = source.dataset.path;
+`,
+);
+
+// 6. Dragging the first card down onto the second sends the index below it.
+results.dragFirstBelowSecond = scenario(
+  "dragfirst",
+  `${DRAG_HELPERS}
+  const blocks = [...document.querySelectorAll(".group[data-group='Work'] .card-block")];
+  const source = blocks[0];
+  const target = blocks[1];
+  const at = midOf(source);
+  const to = midOf(target);
+  window.__dragOrigin = at;
+  press(source.querySelector(".card"), at.x, at.y);
+  dragTo(to.x, to.box.bottom - 3);
+  release(to.x, to.box.bottom - 3);
+  const sent = moves();
+  results.count = sent.length;
+  results.index = sent[0] && sent[0].index;
+  results.sourcePath = source.dataset.path;
+`,
+);
+
+// 7. Dropping a card on an empty group appends it to that group.
 results.dropOnEmptyGroup = scenario(
-  "drop",
-  `
-  const emptySection = [...document.querySelectorAll(".group")]
-    .find(s => s.dataset.group === "EmptyGroup");
-  const dt = new DataTransfer();
-  dt.setData("text/plain", "project:C:\\\\a\\\\one");
-  document.body.dataset.dragging = "project:C:\\\\a\\\\one";
-  emptySection.dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer: dt}));
-  document.body.dataset.dragging = "";
-  results.sent = window.__messages.filter(m => m.type === "moveProject");
-`,
-);
-
-// 6. A collapsed group still accepts a drop (the body is display:none).
-results.dropOnCollapsedGroup = scenario(
-  "collapsed",
-  `
-  const before = [...document.querySelectorAll(".group")]
-    .find(s => s.dataset.group === "EmptyGroup");
-  before.querySelector(".group-head").click();
-  // render() rebuilds the list, so re-query instead of reusing the old node.
-  const after = [...document.querySelectorAll(".group")]
-    .find(s => s.dataset.group === "EmptyGroup");
-  results.collapsed = after.classList.contains("collapsed");
-  const dt = new DataTransfer();
-  dt.setData("text/plain", "project:C:\\\\a\\\\two");
-  document.body.dataset.dragging = "project:C:\\\\a\\\\two";
-  after.dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer: dt}));
-  document.body.dataset.dragging = "";
-  results.sent = window.__messages.filter(m => m.type === "moveProject").length;
-`,
-);
-
-// 7. Dropping on the upper half of a card inserts above it.
-results.dropAboveCard = scenario(
-  "dropabove",
-  `
-  const target = [...document.querySelectorAll(".card-block")][1];
-  const payload = "project:C:\\\\a\\\\one";
-  const dt = new DataTransfer();
-  dt.setData("text/plain", payload);
-  document.body.dataset.dragging = payload;
-  const box = target.getBoundingClientRect();
-  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
-  const section = target.closest(".group");
-  section.dispatchEvent(new DragEvent("dragover", at(box.top + 4)));
-  section.dispatchEvent(new DragEvent("drop", at(box.top + 4)));
-  document.body.dataset.dragging = "";
-  const sent = window.__messages.filter(m => m.type === "moveProject")[0];
-  results.before = sent && sent.before;
-  results.group = sent && sent.group;
-  results.targetPath = target.dataset.path;
-`,
-);
-
-// 8. Dropping on the lower half of the last card appends (no anchor).
-results.dropBelowLastCard = scenario(
-  "dropbelow",
-  `
-  const blocks = [...document.querySelectorAll(".card-block")];
-  const target = blocks[blocks.length - 1];
-  const payload = "project:C:\\\\a\\\\one";
-  const dt = new DataTransfer();
-  dt.setData("text/plain", payload);
-  document.body.dataset.dragging = payload;
-  const box = target.getBoundingClientRect();
-  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
-  const section = target.closest(".group");
-  section.dispatchEvent(new DragEvent("dragover", at(box.bottom - 2)));
-  section.dispatchEvent(new DragEvent("drop", at(box.bottom - 2)));
-  document.body.dataset.dragging = "";
-  const sent = window.__messages.filter(m => m.type === "moveProject")[0];
-  results.before = sent && sent.before;
-  results.appended = !!sent && sent.before === "";
-`,
-);
-
-// 9. Dragging a group header reorders groups.
-results.dragGroup = scenario(
-  "draggroup",
-  `
-  const sections = [...document.querySelectorAll(".group")];
-  const target = sections[0];
-  const source = sections[1];
-  const payload = "group:" + source.dataset.group;
-  const dt = new DataTransfer();
-  dt.setData("text/plain", payload);
-  document.body.dataset.dragging = payload;
-  const box = target.getBoundingClientRect();
-  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
-  // Upper half of the first header means "before it".
-  target.dispatchEvent(new DragEvent("dragover", at(box.top + 2)));
-  target.dispatchEvent(new DragEvent("drop", at(box.top + 2)));
-  document.body.dataset.dragging = "";
-  const sent = window.__messages.filter(m => m.type === "moveGroup");
+  "dragempty",
+  `${DRAG_HELPERS}
+  const source = document.querySelector(".group[data-group='Work'] .card-block");
+  const empty = document.querySelector(".group[data-group='EmptyGroup']");
+  const at = midOf(source);
+  const to = midOf(empty.querySelector(".group-empty"));
+  window.__dragOrigin = at;
+  press(source.querySelector(".card"), at.x, at.y);
+  dragTo(to.x, to.y);
+  release(to.x, to.y);
+  const sent = moves();
   results.count = sent.length;
   results.group = sent[0] && sent[0].group;
-  results.before = sent[0] && sent[0].before;
-  results.targetGroup = target.dataset.group;
+  results.index = sent[0] && sent[0].index;
+`,
+);
+
+// 8. A collapsed group takes the card at the end, and the header shows it.
+results.dropOnCollapsedGroup = scenario(
+  "dragcollapsed",
+  `${DRAG_HELPERS}
+  const header = document.querySelector(".group[data-group='EmptyGroup'] .group-head");
+  header.click();
+  const collapsed = document.querySelector(".group[data-group='EmptyGroup']");
+  results.collapsed = collapsed.classList.contains("collapsed");
+  const source = document.querySelector(".group[data-group='Work'] .card-block");
+  const at = midOf(source);
+  const to = midOf(collapsed.querySelector(".group-head"));
+  window.__dragOrigin = at;
+  press(source.querySelector(".card"), at.x, at.y);
+  dragTo(to.x, to.y);
+  results.highlighted = collapsed.classList.contains("drop-into");
+  results.lineHidden = document.querySelectorAll(".drop-line").length === 0;
+  release(to.x, to.y);
+  const sent = moves();
+  results.count = sent.length;
+  results.group = sent[0] && sent[0].group;
+  results.index = sent[0] && sent[0].index;
+`,
+);
+
+// 9. Dragging a group header above the first group reorders the groups.
+results.dragGroup = scenario(
+  "draggroup",
+  `${DRAG_HELPERS}
+  const sections = [...document.querySelectorAll(".group")];
+  const source = sections[1];
+  const target = sections[0];
+  const at = midOf(source.querySelector(".group-head"));
+  const to = midOf(target.querySelector(".group-head"));
+  window.__dragOrigin = at;
+  press(source.querySelector(".group-head"), at.x, at.y);
+  dragTo(to.x, to.box.top + 3);
+  release(to.x, to.box.top + 3);
+  const sent = groupMoves();
+  results.count = sent.length;
+  results.group = sent[0] && sent[0].group;
+  results.index = sent[0] && sent[0].index;
+  results.sourceGroup = source.dataset.group;
+`,
+);
+
+// 10. A press that never travels is a click, not a drag: no move is sent and the
+// card opens. This is what stops a slightly wobbly click from reordering.
+results.clickIsNotDrag = scenario(
+  "clicknodrag",
+  `${DRAG_HELPERS}
+  const card = document.querySelector(".card");
+  const at = midOf(card);
+  press(card, at.x, at.y);
+  document.dispatchEvent(pointer("pointermove", at.x + 1, at.y + 1));
+  release(at.x + 1, at.y + 1);
+  card.click();
+  results.moves = moves().length;
+  results.opens = window.__messages.filter(m => m.type === "open").length;
+  results.marked = document.querySelectorAll(".dragging").length;
+`,
+);
+
+// 11. Releasing outside any group sends nothing: a drag that wanders off must not
+// guess at a destination.
+results.releaseOutside = scenario(
+  "dragoutside",
+  `${DRAG_HELPERS}
+  const card = document.querySelector(".card");
+  const at = midOf(card);
+  window.__dragOrigin = at;
+  press(card, at.x, at.y);
+  dragTo(at.x, at.y);
+  document.dispatchEvent(pointer("pointermove", 350, 900));
+  release(350, 900);
+  results.moves = moves().length;
+  results.lineRemaining = document.querySelectorAll(".drop-line").length;
+  results.stillMarked = document.querySelectorAll(".dragging").length;
+  results.bodyClean = !document.body.classList.contains("reordering");
 `,
 );
 
@@ -338,6 +428,13 @@ results.alignment = scenario(
   results.badgeLefts = [...new Set(lefts)];
   results.toggles = document.querySelectorAll(".badge.toggle").length;
   results.cards = document.querySelectorAll(".card").length;
+  // Every card is wrapped in a block, with or without worktrees. When only the
+  // ones with worktrees got a wrapper, a hit test written against the block
+  // silently skipped the rest of the list — which is what made the second card
+  // impossible to drag above the first.
+  results.blocks = document.querySelectorAll(".card-block").length;
+  results.unwrapped = [...document.querySelectorAll(".card")]
+    .filter((card) => card.parentElement.className !== "card-block").length;
 
   // The guide line should run down from the middle of the badge above it.
   document.querySelector(".badge.toggle").click();
@@ -443,39 +540,81 @@ check(
 );
 check("an empty group still renders", results.groupHeaders.emptyGroupShown);
 check("an empty group shows its hint", results.groupHeaders.emptyHintShown === 1);
+// Reordering. These drive the pointer rather than dispatching DragEvents, so a
+// gesture the real UI cannot complete fails here too.
 check(
-  "dropping on an empty group appends the project there",
-  results.dropOnEmptyGroup.sent.length === 1 &&
-    results.dropOnEmptyGroup.sent[0].group === "EmptyGroup" &&
-    results.dropOnEmptyGroup.sent[0].before === "",
-  JSON.stringify(results.dropOnEmptyGroup.sent),
-);
-check("a collapsed group still accepts drops", results.dropOnCollapsedGroup.sent === 1);
-check(
-  "dropping on the upper half of a card inserts above it",
-  results.dropAboveCard.before === results.dropAboveCard.targetPath,
-  `${results.dropAboveCard.before} vs ${results.dropAboveCard.targetPath}`,
+  "an insertion line appears while dragging",
+  results.dragSecondAboveFirst.lineShown === 1,
+  String(results.dragSecondAboveFirst.lineShown),
 );
 check(
-  "dropping below the last card appends",
-  results.dropBelowLastCard.appended === true,
-  String(results.dropBelowLastCard.before),
+  "the insertion line is drawn above the card being aimed at",
+  results.dragSecondAboveFirst.lineAboveTarget === true,
+  String(results.dragSecondAboveFirst.lineAboveTarget),
+);
+check(
+  "the second card can be dragged above the first",
+  results.dragSecondAboveFirst.count === 1 &&
+    results.dragSecondAboveFirst.index === 0 &&
+    results.dragSecondAboveFirst.path === results.dragSecondAboveFirst.sourcePath,
+  JSON.stringify(results.dragSecondAboveFirst),
+);
+check(
+  "dragging down lands after the card it is dropped on",
+  results.dragFirstBelowSecond.count === 1 && results.dragFirstBelowSecond.index === 1,
+  JSON.stringify(results.dragFirstBelowSecond),
+);
+check(
+  "dropping on another group appends it there",
+  results.dropOnEmptyGroup.count === 1 &&
+    results.dropOnEmptyGroup.group === "EmptyGroup" &&
+    results.dropOnEmptyGroup.index === 0,
+  JSON.stringify(results.dropOnEmptyGroup),
+);
+check("a collapsed group still accepts drops", results.dropOnCollapsedGroup.count === 1);
+check(
+  "a collapsed group highlights its header instead of drawing a line",
+  results.dropOnCollapsedGroup.highlighted && results.dropOnCollapsedGroup.lineHidden,
+  JSON.stringify(results.dropOnCollapsedGroup),
 );
 check("dragging a group sends one move", results.dragGroup.count === 1);
 check(
   "the dragged group is the one that was picked up",
-  results.dragGroup.group === "EmptyGroup",
+  results.dragGroup.group === results.dragGroup.sourceGroup,
   String(results.dragGroup.group),
 );
 check(
-  "dropping above the first header asks to be placed before it",
-  results.dragGroup.before === "Work",
-  String(results.dragGroup.before),
+  "dropping a group above the first puts it at index 0",
+  results.dragGroup.index === 0,
+  String(results.dragGroup.index),
+);
+check(
+  "a press that does not travel is a click, not a reorder",
+  results.clickIsNotDrag.moves === 0 && results.clickIsNotDrag.opens === 1,
+  JSON.stringify(results.clickIsNotDrag),
+);
+check(
+  "a press that does not travel leaves no drag styling behind",
+  results.clickIsNotDrag.marked === 0,
+  String(results.clickIsNotDrag.marked),
+);
+check(
+  "releasing outside the list sends nothing and cleans up",
+  results.releaseOutside.moves === 0 &&
+    results.releaseOutside.lineRemaining === 0 &&
+    results.releaseOutside.stillMarked === 0 &&
+    results.releaseOutside.bodyClean,
+  JSON.stringify(results.releaseOutside),
 );
 check(
   "only cards with worktrees expose a toggle",
   results.alignment.toggles > 0 && results.alignment.toggles < results.alignment.cards,
   `${results.alignment.toggles} toggles for ${results.alignment.cards} cards`,
+);
+check(
+  "every card is wrapped in a block, worktrees or not",
+  results.alignment.blocks === results.alignment.cards && results.alignment.unwrapped === 0,
+  `${results.alignment.blocks} blocks for ${results.alignment.cards} cards, ${results.alignment.unwrapped} unwrapped`,
 );
 check(
   "all badges share one left edge",

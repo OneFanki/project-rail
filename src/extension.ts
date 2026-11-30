@@ -37,8 +37,8 @@ export function activate(context: vscode.ExtensionContext): void {
     deleteGroup: (group) => deleteGroup(store, group),
     moveProjectToGroup: (path) => moveProjectToGroup(store, path),
     setProjectGroup: (path, group) => setProjectGroup(store, path, group),
-    moveProject: (path, group, before) => store.moveProject(path, group, before),
-    moveGroup: (group, before) => store.moveGroup(group, before),
+    moveProject: (path, group, index) => store.moveProject(path, group, index),
+    moveGroup: (group, index) => store.moveGroup(group, index),
   });
 
   context.subscriptions.push(
