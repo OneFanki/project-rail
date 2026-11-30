@@ -34,14 +34,12 @@ scripts/**
 .clean-terms.*
 
 # Dev-only preview renderers and their output.
-.p-*
-.preview*
-.t-*
-.tmp-*
-.zoom*
-.listing.*
-.candidates.*
-.shot-*
+#
+# Every scratch file these scripts write is dot-prefixed, so one rule covers all
+# of them and the next helper does not have to remember to add itself. Listing
+# individual names meant `.v-top.png` from a throwaway crop shipped by accident.
+.*
+!/.vscodeignore
 
 # The marketplace listing body is README.md: English first, with the Chinese
 # translation in a collapsible block at the end. There is no second README to

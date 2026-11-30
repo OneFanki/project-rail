@@ -1,6 +1,5 @@
 {
   "extension.displayName": "Project Rail",
-  "extension.description": "A project manager for VS Code. Every project in one list, grouped, one click away.",
   "view.container.title": "Project Rail",
   "view.projects.name": "Projects",
   "cmd.add": "Add Project...",

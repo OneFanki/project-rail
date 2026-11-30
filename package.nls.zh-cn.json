@@ -1,6 +1,5 @@
 {
   "extension.displayName": "Project Rail",
-  "extension.description": "VS Code 项目管理器。所有项目集中一处、分组归类，一键切换。",
   "view.container.title": "Project Rail",
   "view.projects.name": "项目",
   "cmd.add": "添加项目...",

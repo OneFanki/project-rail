@@ -37,19 +37,17 @@ if (!vsix || !existsSync(vsix)) {
 // Windows write `extension\media\icon.png`, and patterns anchored on "/" then
 // miss everything.
 const FORBIDDEN = [
-  // Local tooling, development aids and their output. The dot-prefixed names are
-  // the scratch files the preview, screenshot and test scripts write; `.tmp-` and
-  // `.zoom` are listed explicitly because a pattern covering only the names
-  // already known would let the next helper's output ship silently.
   /(^|\/)scripts\//,
-  /(^|\/)\.p-[^/]*$/,
-  /(^|\/)\.(preview|listing|candidates|shot-|t-|tmp-|zoom|clean-terms)[^/]*$/,
+  // Any dot-prefixed name at the top of the package. Every scratch file the dev
+  // scripts produce is dot-prefixed and lives at the repository root, so this one
+  // rule covers all of them — including whatever the next helper writes. Listing
+  // the known names let `.v-top.png` from a throwaway crop ship by accident.
+  /^extension\/\.[^/]*$/,
+  // Dot-directories anywhere are tool state, never part of the extension.
+  /(^|\/)\.[^/]+\//,
   /(^|\/)node_modules\//,
   // Files that are never useful in an extension and often hold local state.
-  /(^|\/)\.git[^/]*(\/|$)/,
   /(^|\/)\.env[^/]*$/,
-  /(^|\/)\.vscode\//,
-  /(^|\/)\.github\//,
 ];
 
 const listing = execFileSync("unzip", ["-Z1", vsix], { encoding: "utf8" })

@@ -1,7 +1,7 @@
 {
   "name": "project-rail",
   "displayName": "%extension.displayName%",
-  "description": "%extension.description%",
+  "description": "A project manager for VS Code. Every project in one list, grouped, one click away — with its git worktrees folded out under the card.",
   "version": "0.1.0",
   "publisher": "OneFanki",
   "license": "MIT",

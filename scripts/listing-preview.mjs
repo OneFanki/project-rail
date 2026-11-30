@@ -264,7 +264,7 @@ execFileSync(
     "--headless=new",
     "--disable-gpu",
     "--hide-scrollbars",
-    "--window-size=960,2400",
+    "--window-size=960,4200",
     "--force-device-scale-factor=1",
     `--screenshot=${ROOT}/.listing.png`,
     `file:///${file}`,
