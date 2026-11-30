@@ -14,10 +14,13 @@ projects that you control.
 - **One list for all your projects.** Not a history of what you happened to open, but a list you
   build deliberately.
 - **Groups.** Separate work from side projects in collapsible sections.
-- **Fast switching.** Open a project in the current window or a new one, your choice every time.
+- **Safe switching by default.** An empty window loads the project; a window that already has a
+  folder opens it in a new one, so a plain click never discards what you are working on.
+- **Git worktrees.** Each project's worktrees fold out under its card and open in one click — no
+  need to pin them as separate projects first.
 - **Cards, not rows.** Each project gets a colour badge derived from its path, its name, and its
   full path — enough to tell four similar-sounding repos apart at a glance.
-- **Search.** Type to filter across names and paths.
+- **Search.** Type to filter across names, paths and branch names.
 
 A project is a folder on disk. That is the implementation; the feature is having your projects
 organised and reachable.
@@ -56,11 +59,31 @@ A project's name is always the folder's own name, so it cannot drift from what i
 whose folder has been moved or deleted are dimmed and marked **MISSING**; opening one offers to
 remove it from the list.
 
+### Worktrees
+
+When a project is a git repository, its worktrees are folded under the card, with the count in the
+gutter on the left.
+
+- Click the count to expand; click a branch to open it — no need to pin each worktree separately
+- The branch is the label; a detached HEAD shows the short commit instead
+- Middle-click opens in a new window; the context menu offers both window modes plus Reveal
+- Typing a branch name in the search box expands the list and shows only the matches
+- A worktree whose directory is gone but which git still records is marked as missing
+
+**What a plain click does:** with no folder open, the project loads into the current window; with a
+folder already open, it opens in a new window. A stray click therefore never replaces work in
+progress, without going through the context menu every time.
+
+The worktree list is read from git on every render and never written to the settings, so one created
+in a terminal shows up after a refresh. A folder that is itself a linked worktree (`.git` is a file,
+not a directory) is only marked as one and never expanded: its siblings belong to the same
+repository root, and listing them under it would imply the wrong hierarchy.
+
 ## Settings
 
-| Setting                       | Default | Description                                         |
-| ----------------------------- | ------- | --------------------------------------------------- |
-| `projectRail.openInNewWindow` | `false` | Open projects in a new window when clicking a card. |
+| Setting                       | Default | Description                                                                               |
+| ----------------------------- | ------- | ----------------------------------------------------------------------------------------- |
+| `projectRail.openInNewWindow` | `false` | Always open in a new window, even from an empty one. See "What a plain click does" above. |
 
 ## Localisation
 
