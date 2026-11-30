@@ -109,6 +109,12 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
         // Drag and drop: the destination is already known, so no prompt.
         await this.deps.setProjectGroup(message.path, message.group);
         break;
+      case "moveProject":
+        await this.deps.moveProject(message.path, message.group, message.before);
+        break;
+      case "moveGroup":
+        await this.deps.moveGroup(message.group, message.before);
+        break;
       case "toggleGroup":
         // Purely presentational: the collapse state lives in the webview, so the
         // host has nothing to do and nothing to persist.
@@ -240,6 +246,8 @@ export interface ProjectsViewDeps {
   deleteGroup(group: string): Promise<void>;
   moveProjectToGroup(path: string): Promise<void>;
   setProjectGroup(path: string, group: string): Promise<void>;
+  moveProject(path: string, group: string, before: string): Promise<void>;
+  moveGroup(group: string, before: string): Promise<void>;
 }
 
 function createNonce(): string {
@@ -350,11 +358,46 @@ button { font-family: inherit; font-size: inherit; }
    deleted, so it gets no hover affordance beyond the collapse behaviour. */
 .group-head.default .name { font-style: italic; }
 
-.group.drag-over .group-head,
-.group-head.drag-over {
-  background: var(--vscode-list-dropBackground, var(--vscode-list-hoverBackground));
-  box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
+/* Drop feedback. A group being dragged over gets a line above or below it when
+   the drop would reorder, and a left bar when the pointer is over its body (which
+   means "put the project at the end of this group"). */
+.group.drag-over[data-drop-position="before"]::before,
+.group.drag-over[data-drop-position="after"]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--vscode-focusBorder);
+  pointer-events: none;
+  z-index: 2;
 }
+.group { position: relative; }
+.group.drag-over[data-drop-position="before"]::before { top: 0; }
+.group.drag-over[data-drop-position="after"]::after { bottom: 0; }
+.group.drag-over[data-drop-position="end"] { box-shadow: inset 2px 0 0 var(--vscode-focusBorder); }
+
+/* Insert line between two cards, drawn on the card the pointer is over. */
+.card-block { position: relative; }
+.card-block.dragging { opacity: 0.4; }
+.group-head.dragging { opacity: 0.4; }
+
+.card-block::before,
+.card-block::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--vscode-focusBorder);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.card-block.drop-above::before { opacity: 1; top: -1px; }
+.card-block.drop-below::after { opacity: 1; bottom: -1px; }
 
 .group-body { padding-left: 2px; }
 .group.collapsed .group-body { display: none; }
@@ -390,24 +433,37 @@ button { font-family: inherit; font-size: inherit; }
 
 /* The expander column holds the worktree toggle and the badge stacked, so a card
    with worktrees lines its name up with a card that has none. */
+/* The gutter is reserved on every card, whether or not the project has
+   worktrees. Without it, cards with a toggle start further right than cards
+   without one, and the badges stop lining up — which reads as a nesting bug
+   rather than a feature. */
 .lead {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
-/* Arrow and count sit side by side in the gutter left of the badge. The count is
-   the visible affordance ("there is something under here"); the arrow only
-   confirms direction, so it stays small and dim. */
-.wt-toggle {
+.wt-gutter {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  /* Wide enough for the chevron plus two digits; see .wt-count. */
+  width: 24px;
+}
+
+/* Arrow and count share the gutter. The count is right-aligned so "5" and "10"
+   both end at the same x, and the arrow to their left never shifts. */
+.wt-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 1px;
-  padding: 3px 2px;
+  width: 100%;
+  padding: 2px 1px;
   border: none;
-  border-radius: 4px;
+  border-radius: 3px;
   background: none;
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
@@ -417,10 +473,12 @@ button { font-family: inherit; font-size: inherit; }
 
 .wt-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
 .wt-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.wt-toggle svg { transition: transform 90ms ease; opacity: 0.75; }
+.wt-toggle svg { flex: 0 0 auto; opacity: 0.75; transition: transform 90ms ease; }
 .card-block.expanded .wt-toggle svg { transform: rotate(90deg); }
 
 .wt-count {
+  min-width: 11px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   letter-spacing: 0;
@@ -766,31 +824,95 @@ function render() {
   empty.hidden = true;
 }
 
-// The whole section is a drop target, not just the body: an empty group has an
-// almost zero-height body, and a collapsed group has none at all.
+// Drag payloads carry a kind prefix so a dragged group cannot be mistaken for a
+// project (and vice versa) when it lands on the other kind of target.
+const DRAG_PROJECT = "project:";
+const DRAG_GROUP = "group:";
+
+function dragKind(payload) {
+  if (payload.startsWith(DRAG_PROJECT)) return "project";
+  if (payload.startsWith(DRAG_GROUP)) return "group";
+  return "";
+}
+
+function dragValue(payload) {
+  const colon = payload.indexOf(":");
+  return colon === -1 ? "" : payload.slice(colon + 1);
+}
+
+/**
+ * Makes a group section accept drops.
+ *
+ * Dropping below the last card appends to the group; dropping on a card inserts
+ * above or below it depending on which half of the card the pointer is over. The
+ * destination always comes from the pointer, so nothing prompts.
+ */
 function attachDropTarget(section, groupName) {
   let depth = 0;
+  let marked = null;
 
-  const setActive = (active) => {
-    section.classList.toggle("drag-over", active);
+  const clearMark = () => {
+    if (marked) {
+      marked.classList.remove("drop-above", "drop-below");
+      marked = null;
+    }
+    section.classList.remove("drag-over");
+    section.dataset.dropPosition = "";
+    section.dataset.dropTarget = "";
   };
 
   section.addEventListener("dragenter", (event) => {
     event.preventDefault();
     depth += 1;
-    setActive(true);
   });
 
   section.addEventListener("dragover", (event) => {
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
+
+    // The dragged element records its kind on <body>: dataTransfer contents are
+    // unreadable during dragover on most platforms, so the payload itself cannot
+    // be inspected until the drop.
+    const kind = dragKind(document.body.dataset.dragging || "");
+    const rect = section.getBoundingClientRect();
+
+    if (kind === "group") {
+      clearMark();
+      section.classList.add("drag-over");
+      section.dataset.dropPosition =
+        event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+      return;
+    }
+
+    if (kind !== "project") return;
+
+    const block = event.target.closest(".card-block");
+    if (block && section.contains(block)) {
+      if (marked !== block) {
+        if (marked) marked.classList.remove("drop-above", "drop-below");
+        marked = block;
+      }
+      const box = block.getBoundingClientRect();
+      const above = event.clientY < box.top + box.height / 2;
+      block.classList.toggle("drop-above", above);
+      block.classList.toggle("drop-below", !above);
+      section.dataset.dropPosition = above ? "above" : "below";
+      section.dataset.dropTarget = block.dataset.path;
+      return;
+    }
+
+    // Not over a card: drop goes to the end of this group.
+    clearMark();
+    section.classList.add("drag-over");
+    section.dataset.dropPosition = "end";
+    section.dataset.dropTarget = "";
   });
 
   section.addEventListener("dragleave", () => {
     depth -= 1;
     if (depth <= 0) {
       depth = 0;
-      setActive(false);
+      clearMark();
     }
   });
 
@@ -798,13 +920,52 @@ function attachDropTarget(section, groupName) {
     event.preventDefault();
     event.stopPropagation();
     depth = 0;
-    setActive(false);
-    const path = event.dataTransfer.getData("text/plain");
-    if (path) {
-      // The drop target names the destination, so the host does not prompt.
-      vscode.postMessage({ type: "setGroup", path, group: groupName });
+
+    const position = section.dataset.dropPosition;
+    const target = section.dataset.dropTarget;
+    clearMark();
+
+    const payload = event.dataTransfer.getData("text/plain");
+    const kind = dragKind(payload);
+    const value = dragValue(payload);
+
+    if (kind === "group") {
+      // The protocol takes only "before", so an "after" drop becomes "before the
+      // next group" — which is the same place.
+      const names = state.groups.map((group) => group.name);
+      const index = names.indexOf(groupName);
+      const before =
+        position === "before" ? groupName : index >= 0 ? (names[index + 1] ?? "") : "";
+      if (value !== groupName) {
+        vscode.postMessage({ type: "moveGroup", group: value, before });
+      }
+      return;
+    }
+
+    if (kind === "project") {
+      // Dropping on the upper half of a card means "before that card"; the lower
+      // half means "before the one after it", which is an append when it is last.
+      let before = "";
+      if (target) {
+        const members = currentGroupProjects(groupName);
+        const targetIndex = members.findIndex((project) => project.path === target);
+        if (position === "above") {
+          before = target;
+        } else if (targetIndex >= 0) {
+          before = members[targetIndex + 1] ? members[targetIndex + 1].path : "";
+        }
+      }
+      if (value !== before) {
+        vscode.postMessage({ type: "moveProject", path: value, group: groupName, before });
+      }
     }
   });
+}
+
+/** Projects currently rendered in a group, in order. */
+function currentGroupProjects(groupName) {
+  const group = state.groups.find((entry) => entry.name === groupName);
+  return group ? group.projects : [];
 }
 
 function buildGroupHead(group, count, isCollapsed) {
@@ -849,6 +1010,25 @@ function buildGroupHead(group, count, isCollapsed) {
     showGroupMenu(group.name, event.clientX, event.clientY);
   });
 
+  // The ungrouped bucket always renders last, so it is not draggable; the others
+  // reorder by dragging the header.
+  if (!group.isDefault) {
+    head.draggable = true;
+    head.dataset.dragPayload = DRAG_GROUP + group.name;
+    head.addEventListener("dragstart", (event) => {
+      event.stopPropagation();
+      event.dataTransfer.setData("text/plain", DRAG_GROUP + group.name);
+      event.dataTransfer.effectAllowed = "move";
+      document.body.dataset.dragging = DRAG_GROUP + group.name;
+      head.classList.add("dragging");
+      closeMenu();
+    });
+    head.addEventListener("dragend", () => {
+      head.classList.remove("dragging");
+      document.body.dataset.dragging = "";
+    });
+  }
+
   return head;
 }
 
@@ -856,6 +1036,9 @@ function buildCard(project, worktrees, forceExpanded) {
   const card = document.createElement("div");
   card.className = "card";
   card.dataset.path = project.path;
+  // Read by the drop target during dragover, where dataTransfer.getData returns
+  // an empty string on most platforms.
+  card.dataset.dragPayload = DRAG_PROJECT + project.path;
   card.tabIndex = 0;
   card.setAttribute("role", "option");
   card.setAttribute("aria-selected", project.current ? "true" : "false");
@@ -915,22 +1098,31 @@ function buildCard(project, worktrees, forceExpanded) {
   });
 
   card.addEventListener("dragstart", (event) => {
-    event.dataTransfer.setData("text/plain", project.path);
+    event.dataTransfer.setData("text/plain", DRAG_PROJECT + project.path);
     event.dataTransfer.effectAllowed = "move";
+    // Readable during dragover, unlike the dataTransfer payload, which lets the
+    // drop target show the right indicator before the drop happens.
+    document.body.dataset.dragging = DRAG_PROJECT + project.path;
     card.classList.add("dragging");
     closeMenu();
+  });  card.addEventListener("dragend", () => {
+    card.classList.remove("dragging");
+    document.body.dataset.dragging = "";
   });
-  card.addEventListener("dragend", () => card.classList.remove("dragging"));
 
   const hasWorktrees = worktrees.length > 0;
 
-  // The expander sits where the badge is for a plain card, so the badge column
-  // stays one width and the names line up across cards.
+  // The gutter is always there, even when empty: it is what keeps the badges of
+  // projects with and without worktrees at the same x.
+  const gutter = document.createElement("div");
+  gutter.className = "wt-gutter";
+  if (hasWorktrees) {
+    gutter.appendChild(buildWorktreeToggle(project, worktrees.length));
+  }
+
   const lead = document.createElement("div");
   lead.className = "lead";
-  if (hasWorktrees) {
-    lead.appendChild(buildWorktreeToggle(project, worktrees.length));
-  }
+  lead.appendChild(gutter);
   lead.appendChild(badge);
 
   card.append(lead, text, more);
@@ -977,7 +1169,9 @@ function buildWorktreeToggle(project, count) {
 
   const badge = document.createElement("span");
   badge.className = "wt-count";
-  badge.textContent = String(count);
+  // Past two digits the gutter would have to grow, which would move every badge
+  // in the list; "99+" keeps the column fixed.
+  badge.textContent = count > 99 ? "99+" : String(count);
   button.appendChild(badge);
 
   button.addEventListener("click", (event) => {

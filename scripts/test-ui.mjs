@@ -225,16 +225,18 @@ results.groupHeaders = scenario(
 `,
 );
 
-// 5. Dropping a card on the empty group's section sends setGroup with that name.
+// 5. Dropping a project on an empty group appends it there.
 results.dropOnEmptyGroup = scenario(
   "drop",
   `
-  const sections = [...document.querySelectorAll(".group")];
-  const emptySection = sections.find(s => s.dataset.group === "EmptyGroup");
+  const emptySection = [...document.querySelectorAll(".group")]
+    .find(s => s.dataset.group === "EmptyGroup");
   const dt = new DataTransfer();
-  dt.setData("text/plain", "C:\\\\a\\\\one");
+  dt.setData("text/plain", "project:C:\\\\a\\\\one");
+  document.body.dataset.dragging = "project:C:\\\\a\\\\one";
   emptySection.dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer: dt}));
-  results.sent = window.__messages.filter(m => m.type === "setGroup");
+  document.body.dataset.dragging = "";
+  results.sent = window.__messages.filter(m => m.type === "moveProject");
 `,
 );
 
@@ -242,21 +244,104 @@ results.dropOnEmptyGroup = scenario(
 results.dropOnCollapsedGroup = scenario(
   "collapsed",
   `
-  const sections = [...document.querySelectorAll(".group")];
-  const emptySection = sections.find(s => s.dataset.group === "EmptyGroup");
-  // Collapse first.
-  emptySection.querySelector(".group-head").click();
+  const before = [...document.querySelectorAll(".group")]
+    .find(s => s.dataset.group === "EmptyGroup");
+  before.querySelector(".group-head").click();
   // render() rebuilds the list, so re-query instead of reusing the old node.
-  const after = [...document.querySelectorAll(".group")].find(s => s.dataset.group === "EmptyGroup");
+  const after = [...document.querySelectorAll(".group")]
+    .find(s => s.dataset.group === "EmptyGroup");
   results.collapsed = after.classList.contains("collapsed");
   const dt = new DataTransfer();
-  dt.setData("text/plain", "C:\\\\a\\\\two");
+  dt.setData("text/plain", "project:C:\\\\a\\\\two");
+  document.body.dataset.dragging = "project:C:\\\\a\\\\two";
   after.dispatchEvent(new DragEvent("drop", {bubbles:true, cancelable:true, dataTransfer: dt}));
-  results.sent = window.__messages.filter(m => m.type === "setGroup").length;
+  document.body.dataset.dragging = "";
+  results.sent = window.__messages.filter(m => m.type === "moveProject").length;
 `,
 );
 
-// 7. Worktrees stay collapsed until the toggle is clicked, then expand.
+// 7. Dropping on the upper half of a card inserts above it.
+results.dropAboveCard = scenario(
+  "dropabove",
+  `
+  const target = [...document.querySelectorAll(".card-block")][1];
+  const payload = "project:C:\\\\a\\\\one";
+  const dt = new DataTransfer();
+  dt.setData("text/plain", payload);
+  document.body.dataset.dragging = payload;
+  const box = target.getBoundingClientRect();
+  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
+  const section = target.closest(".group");
+  section.dispatchEvent(new DragEvent("dragover", at(box.top + 4)));
+  section.dispatchEvent(new DragEvent("drop", at(box.top + 4)));
+  document.body.dataset.dragging = "";
+  const sent = window.__messages.filter(m => m.type === "moveProject")[0];
+  results.before = sent && sent.before;
+  results.group = sent && sent.group;
+  results.targetPath = target.dataset.path;
+`,
+);
+
+// 8. Dropping on the lower half of the last card appends (no anchor).
+results.dropBelowLastCard = scenario(
+  "dropbelow",
+  `
+  const blocks = [...document.querySelectorAll(".card-block")];
+  const target = blocks[blocks.length - 1];
+  const payload = "project:C:\\\\a\\\\one";
+  const dt = new DataTransfer();
+  dt.setData("text/plain", payload);
+  document.body.dataset.dragging = payload;
+  const box = target.getBoundingClientRect();
+  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
+  const section = target.closest(".group");
+  section.dispatchEvent(new DragEvent("dragover", at(box.bottom - 2)));
+  section.dispatchEvent(new DragEvent("drop", at(box.bottom - 2)));
+  document.body.dataset.dragging = "";
+  const sent = window.__messages.filter(m => m.type === "moveProject")[0];
+  results.before = sent && sent.before;
+  results.appended = !!sent && sent.before === "";
+`,
+);
+
+// 9. Dragging a group header reorders groups.
+results.dragGroup = scenario(
+  "draggroup",
+  `
+  const sections = [...document.querySelectorAll(".group")];
+  const target = sections[0];
+  const source = sections[1];
+  const payload = "group:" + source.dataset.group;
+  const dt = new DataTransfer();
+  dt.setData("text/plain", payload);
+  document.body.dataset.dragging = payload;
+  const box = target.getBoundingClientRect();
+  const at = (y) => ({bubbles:true, cancelable:true, dataTransfer:dt, clientX:box.left + 20, clientY:y});
+  // Upper half of the first header means "before it".
+  target.dispatchEvent(new DragEvent("dragover", at(box.top + 2)));
+  target.dispatchEvent(new DragEvent("drop", at(box.top + 2)));
+  document.body.dataset.dragging = "";
+  const sent = window.__messages.filter(m => m.type === "moveGroup");
+  results.count = sent.length;
+  results.group = sent[0] && sent[0].group;
+  results.before = sent[0] && sent[0].before;
+  results.targetGroup = target.dataset.group;
+`,
+);
+
+// 10. Badges sit at the same x whether or not a card has a worktree gutter.
+results.alignment = scenario(
+  "align",
+  `
+  const lefts = [...document.querySelectorAll(".card .badge")]
+    .map((badge) => Math.round(badge.getBoundingClientRect().left));
+  results.badgeLefts = [...new Set(lefts)];
+  results.gutters = document.querySelectorAll(".wt-gutter").length;
+  results.cards = document.querySelectorAll(".card").length;
+`,
+);
+
+// 11. Worktrees stay collapsed until the toggle is clicked, then expand.
 results.worktreeToggle = scenario(
   "wttoggle",
   `
@@ -331,10 +416,44 @@ check(
 check("an empty group still renders", results.groupHeaders.emptyGroupShown);
 check("an empty group shows its hint", results.groupHeaders.emptyHintShown === 1);
 check(
-  "dropping on an empty group sends its name",
-  results.dropOnEmptyGroup.sent[0]?.group === "EmptyGroup",
+  "dropping on an empty group appends the project there",
+  results.dropOnEmptyGroup.sent.length === 1 &&
+    results.dropOnEmptyGroup.sent[0].group === "EmptyGroup" &&
+    results.dropOnEmptyGroup.sent[0].before === "",
+  JSON.stringify(results.dropOnEmptyGroup.sent),
 );
 check("a collapsed group still accepts drops", results.dropOnCollapsedGroup.sent === 1);
+check(
+  "dropping on the upper half of a card inserts above it",
+  results.dropAboveCard.before === results.dropAboveCard.targetPath,
+  `${results.dropAboveCard.before} vs ${results.dropAboveCard.targetPath}`,
+);
+check(
+  "dropping below the last card appends",
+  results.dropBelowLastCard.appended === true,
+  String(results.dropBelowLastCard.before),
+);
+check("dragging a group sends one move", results.dragGroup.count === 1);
+check(
+  "the dragged group is the one that was picked up",
+  results.dragGroup.group === "EmptyGroup",
+  String(results.dragGroup.group),
+);
+check(
+  "dropping above the first header asks to be placed before it",
+  results.dragGroup.before === "Work",
+  String(results.dragGroup.before),
+);
+check(
+  "every card has a gutter, so badges line up",
+  results.alignment.gutters === results.alignment.cards,
+  `${results.alignment.gutters} gutters for ${results.alignment.cards} cards`,
+);
+check(
+  "all badges share one left edge",
+  results.alignment.badgeLefts.length === 1,
+  JSON.stringify(results.alignment.badgeLefts),
+);
 
 // Worktrees
 check("worktrees are collapsed by default", results.worktreeToggle.collapsedByDefault);
