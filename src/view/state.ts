@@ -3,6 +3,21 @@ import { colorFor, initialsFor } from "../identity";
 import { defaultNameFor, isSamePath } from "../pathUtils";
 import type { ProjectGroupView, ProjectViewItem, ProjectViewState } from "../protocol";
 import type { Project } from "../types";
+import { type ParsedWorktree, toWorktreeEntries } from "../worktree";
+
+/** Reads the worktree list for one project. Injected so tests need no git. */
+export type WorktreeReader = (projectPath: string) => ParsedWorktree[];
+
+export interface BuildStateOptions {
+  /** True when a folder is already open in the current window. */
+  hasWorkspace: boolean;
+  /** Defaults to returning no worktrees, which keeps the builder git-free. */
+  readWorktrees?: WorktreeReader;
+  /** True when the folder is itself a linked worktree. */
+  isLinkedWorktree?: (folderPath: string) => boolean;
+  /** Converts a parsed listing into display entries. Injected for tests. */
+  toEntries?: typeof toWorktreeEntries;
+}
 
 /**
  * Turns the stored list into what the webview renders.
@@ -14,9 +29,15 @@ export async function buildState(
   projects: Project[],
   groups: string[],
   currentFolder: string | undefined,
-  openInNewWindow: boolean,
+  options: BuildStateOptions,
 ): Promise<ProjectViewState> {
-  const items = await Promise.all(projects.map((project) => toViewItem(project, currentFolder)));
+  const readWorktrees = options.readWorktrees ?? (() => []);
+  const linked = options.isLinkedWorktree ?? (() => false);
+  const toEntries = options.toEntries ?? toWorktreeEntries;
+
+  const items = await Promise.all(
+    projects.map((project) => toViewItem(project, currentFolder, readWorktrees, linked, toEntries)),
+  );
 
   const byGroup = new Map<string, ProjectViewItem[]>();
   for (const item of items) {
@@ -58,7 +79,9 @@ export async function buildState(
     view.push({ name: "", projects: ungrouped, isDefault: true });
   }
 
-  return { groups: view, total: items.length, openInNewWindow };
+  const worktreeCount = items.reduce((total, item) => total + item.worktrees.length, 0);
+
+  return { groups: view, total: items.length, hasWorkspace: options.hasWorkspace, worktreeCount };
 }
 
 function projectGroupOf(projects: Project[], path: string): string {
@@ -68,15 +91,30 @@ function projectGroupOf(projects: Project[], path: string): string {
 async function toViewItem(
   project: Project,
   currentFolder: string | undefined,
+  readWorktrees: WorktreeReader,
+  isLinkedWorktree: (folderPath: string) => boolean,
+  toEntries: typeof toWorktreeEntries,
 ): Promise<ProjectViewItem> {
   const name = defaultNameFor(project.path);
+  const exists = await isDirectory(project.path);
+
+  // A linked worktree is only marked. Expanding it would list the siblings that
+  // belong to the same repository root, which is not the hierarchy the card
+  // implies.
+  const worktree = exists && !isLinkedWorktree(project.path);
+  const worktrees = worktree
+    ? toEntries(project.path, readWorktrees(project.path), currentFolder)
+    : [];
+
   return {
     path: project.path,
     name,
     initials: initialsFor(name),
     color: colorFor(project.path),
-    exists: await isDirectory(project.path),
+    exists,
     current: currentFolder !== undefined && isSamePath(currentFolder, project.path),
+    worktrees,
+    isWorktree: isLinkedWorktree(project.path),
   };
 }
 
