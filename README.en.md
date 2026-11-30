@@ -13,7 +13,8 @@ projects that you control.
 
 - **One list for all your projects.** Not a history of what you happened to open, but a list you
   build deliberately.
-- **Groups.** Separate work from side projects in collapsible sections.
+- **Groups.** Separate work from side projects in collapsible sections; both projects and groups
+  reorder by dragging.
 - **Safe switching by default.** An empty window loads the project; a window that already has a
   folder opens it in a new one, so a plain click never discards what you are working on.
 - **Git worktrees.** Each project's worktrees fold out under its card and open in one click — no
@@ -41,15 +42,19 @@ Click the Project Rail icon in the activity bar.
 
 ### Working with projects
 
-| Action                     | How                                                           |
-| -------------------------- | ------------------------------------------------------------- |
-| Open in the current window | Click the card, or right-click → _Open in current window_     |
-| Open in a new window       | Right-click → _Open in new window_, or middle-click           |
-| Move to a group            | Right-click → _Move to group..._, or drag onto a group header |
-| Reveal the folder          | Right-click → _Reveal in file explorer_                       |
-| Remove from the list       | Right-click → _Remove from list_ (the folder is not deleted)  |
-| Collapse a group           | Click its header                                              |
-| Rename or delete a group   | Right-click the group header                                  |
+| Action                     | How                                                                         |
+| -------------------------- | --------------------------------------------------------------------------- |
+| Open in the current window | Click the card, or right-click → _Open in current window_                   |
+| Open in a new window       | Right-click → _Open in new window_, or middle-click                         |
+| Move to a group            | Drag it anywhere in the target group, or right-click → _Move to group..._   |
+| Reorder projects           | Drag onto the upper or lower half of another card to land above or below it |
+| Reorder groups             | Drag a group header above or below another group                            |
+| Reveal the folder          | Right-click → _Reveal in file explorer_                                     |
+| Remove from the list       | Right-click → _Remove from list_ (the folder is not deleted)                |
+| Collapse a group           | Click its header                                                            |
+| Rename or delete a group   | Right-click the group header                                                |
+
+Newly added projects go to the end of the list, so existing cards never shift down.
 
 Clicking a card replaces the workspace of the current window. Set `projectRail.openInNewWindow` to
 `true` if you would rather a plain click always opened a new window; the context menu offers both

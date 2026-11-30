@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0]
+
+- **Reorder projects and groups by dragging.** Dropping a card on the upper or lower half of another
+  inserts it above or below that one; dropping anywhere in a group moves it there. Dragging a group
+  header above or below another reorders the groups. Insert lines show where the item will land.
+- **New projects are appended to the end** of the list instead of the front, so adding one no longer
+  pushes every existing card down a row.
+- **Cards line up whether or not they have worktrees.** The gutter that holds the worktree count is
+  reserved on every card, and counts right-align with "99+" as a ceiling so a two-digit count cannot
+  shift the badges.
+
 ## [0.1.0]
 
 - **Git worktrees are listed under their project.** Each card carries a count in the gutter; click it
