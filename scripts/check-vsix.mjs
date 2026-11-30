@@ -37,10 +37,13 @@ if (!vsix || !existsSync(vsix)) {
 // Windows write `extension\media\icon.png`, and patterns anchored on "/" then
 // miss everything.
 const FORBIDDEN = [
-  // Local tooling, development aids and their output.
+  // Local tooling, development aids and their output. The dot-prefixed names are
+  // the scratch files the preview, screenshot and test scripts write; `.tmp-` and
+  // `.zoom` are listed explicitly because a pattern covering only the names
+  // already known would let the next helper's output ship silently.
   /(^|\/)scripts\//,
   /(^|\/)\.p-[^/]*$/,
-  /(^|\/)\.(preview|listing|candidates|shot-|t-|clean-terms)[^/]*$/,
+  /(^|\/)\.(preview|listing|candidates|shot-|t-|tmp-|zoom|clean-terms)[^/]*$/,
   /(^|\/)node_modules\//,
   // Files that are never useful in an extension and often hold local state.
   /(^|\/)\.git[^/]*(\/|$)/,

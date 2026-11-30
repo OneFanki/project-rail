@@ -102,6 +102,34 @@ function markdown(src) {
       continue;
     }
 
+    // Raw HTML block: passed through untouched.
+    //
+    // The real marketplace runs markdown-it with `html: true`, so a block of
+    // markup in the README arrives at the browser as markup. The preview has to
+    // do the same or it would show the Chinese section as literal tags.
+    //
+    // Blocks are delimited the way CommonMark does it: an opening tag on a line
+    // of its own starts one, and it ends at the first line that closes that same
+    // tag. Self-closing and single-line tags are skipped — nothing in this README
+    // needs them at block level.
+    if (/^<(\w+)[^>]*>$/.test(line)) {
+      const tag = /^<(\w+)/.exec(line)[1];
+      const body = [line];
+      i++;
+      if (!new RegExp(`</${tag}>$`).test(line)) {
+        while (i < lines.length) {
+          body.push(lines[i]);
+          if (new RegExp(`^</${tag}>$`).test(lines[i].trim())) {
+            i++;
+            break;
+          }
+          i++;
+        }
+      }
+      out.push(body.join("\n"));
+      continue;
+    }
+
     // Heading
     const heading = /^(#{1,4}) (.+)$/.exec(line);
     if (heading) {
@@ -177,6 +205,15 @@ body {
 .readme strong { font-weight: 600; }
 .readme img.readme-img { max-width: 100%; display: block; margin: 14px 0; border: 1px solid #e5e5e5; border-radius: 6px; }
 .readme blockquote { margin: 14px 0; padding: 2px 14px; border-left: 3px solid #d0d7de; color: #57606a; }
+/* The Chinese section is a <details> block. GitHub styles it as a bordered
+   disclosure; without any styling the preview would not show whether the layout
+   survives the fold, which is the whole point of the bilingual README. */
+.readme details { margin: 16px 0; padding: 0 16px; border: 1px solid #d0d7de; border-radius: 6px; }
+.readme details > summary { margin: 0 -16px; padding: 10px 16px; cursor: pointer; background: #f6f8fa; border-radius: 6px 6px 0 0; }
+.readme details[open] > summary { border-bottom: 1px solid #d0d7de; border-radius: 6px 6px 0 0; }
+.readme details h3 { font-size: 15px; margin: 18px 0 8px; }
+.readme details h4 { font-size: 13.5px; margin: 16px 0 6px; }
+.readme details p, .readme details li { font-size: 13px; }
 
 .notice { margin-top: 18px; padding: 10px 14px; background: #fff8e1; border-left: 3px solid #f0b400; font-size: 12.5px; color: #6b5300; }
 .footer { margin-top: 30px; padding-top: 14px; border-top: 1px solid #e5e5e5; font-size: 12px; color: #777; }

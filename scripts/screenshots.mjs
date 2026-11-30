@@ -39,66 +39,110 @@ const STYLES = template("STYLES");
 const SCRIPT = template("SCRIPT");
 
 const STRINGS = {
-  searchPlaceholder: "搜索项目",
-  add: "添加",
-  addFolder: "添加已有文件夹...",
-  addCurrent: "将当前文件夹保存为项目",
-  pickAndOpenCurrent: "打开文件夹作为项目...",
-  pickAndOpenNew: "在新建窗口打开文件夹...",
-  newGroup: "新建分组...",
-  openCurrent: "在当前窗口打开",
-  openNew: "在新窗口打开",
-  moveToGroup: "移动到分组...",
-  reveal: "在文件资源管理器中显示",
-  remove: "从列表移除",
-  renameGroup: "重命名分组...",
-  deleteGroup: "删除分组",
-  moreActions: "更多操作",
-  moreActionsFor: "更多操作：\u0000",
-  projectsLabel: "项目",
-  dragHint: "把项目拖到这里可加入该分组",
-  tagOpen: "已打开",
-  tagMissing: "路径丢失",
-  groupUngrouped: "未分组",
-  groupEmpty: "空分组",
-  emptyNoProjects: "还没有项目。",
-  emptyNoMatch: "没有匹配的项目。",
+  searchPlaceholder: "Search projects",
+  add: "Add",
+  addFolder: "Add an existing folder...",
+  addCurrent: "Save this folder as a project",
+  pickAndOpenCurrent: "Open a folder as a project...",
+  pickAndOpenNew: "Open a folder in a new window...",
+  newGroup: "New group...",
+  openCurrent: "Open in current window",
+  openNew: "Open in new window",
+  moveToGroup: "Move to group...",
+  reveal: "Reveal in file explorer",
+  remove: "Remove from list",
+  renameGroup: "Rename group...",
+  deleteGroup: "Delete group",
+  moreActions: "More actions",
+  moreActionsFor: "More actions for \u0000",
+  projectsLabel: "Projects",
+  dragHint: "Drag a project here to add it to this group",
+  tagOpen: "OPEN",
+  tagMissing: "MISSING",
+  groupUngrouped: "Ungrouped",
+  groupEmpty: "Empty",
+  emptyNoProjects: "No projects yet.",
+  emptyNoMatch: "No match.",
+  tagWorktree: "WORKTREE",
+  worktreeToggle: "Show or hide worktrees",
+  worktreeDetached: "detached",
+  worktreeMissing: "MISSING",
+  worktreeListLabel: "Worktrees of \u0000",
 };
 
 // Sample data for the screenshots. Generic drive root, neutral parent
 // directories, invented project names: the point is to show the shape of the UI
-// - groups, an open marker, a missing entry - not any particular setup.
+// - groups, an open marker, a missing entry, a project with its worktrees folded
+// out - not any particular setup.
+//
+// Written in English because the listing is read worldwide and the screenshots
+// are the first thing anyone sees; the extension itself follows the editor's
+// display language.
 const STATE = {
   groups: [
     {
-      name: "工作",
+      name: "Work",
       isDefault: false,
       projects: [
-        { path: "D:\\Projects\\web-storefront", name: "web-storefront", initials: "WS", color: "#8b5cf6", exists: true, current: true },
-        { path: "D:\\Projects\\admin-dashboard", name: "admin-dashboard", initials: "AD", color: "#a855f7", exists: true, current: false },
-        { path: "D:\\Projects\\data-service", name: "data-service", initials: "DS", color: "#d97706", exists: true, current: false },
+        {
+          path: "D:\\Projects\\web-storefront",
+          name: "web-storefront",
+          initials: "WS",
+          color: "#8b5cf6",
+          exists: true,
+          current: true,
+          isWorktree: false,
+          worktrees: [
+            { path: "E:\\Worktrees\\feature-checkout", label: "feature/checkout", detached: false, exists: true, current: false },
+            { path: "E:\\Worktrees\\hotfix-cart", label: "hotfix/cart-total", detached: false, exists: true, current: false },
+            { path: "E:\\Worktrees\\review-pr-482", label: "4a1c9e2", detached: true, exists: true, current: false },
+          ],
+        },
+        {
+          path: "D:\\Projects\\admin-dashboard",
+          name: "admin-dashboard",
+          initials: "AD",
+          color: "#a855f7",
+          exists: true,
+          current: false,
+          isWorktree: false,
+          worktrees: [
+            { path: "E:\\Worktrees\\redesign-sidebar", label: "redesign/sidebar", detached: false, exists: true, current: false },
+          ],
+        },
+        {
+          path: "D:\\Projects\\data-service",
+          name: "data-service",
+          initials: "DS",
+          color: "#d97706",
+          exists: true,
+          current: false,
+          isWorktree: false,
+          worktrees: [],
+        },
       ],
     },
     {
-      name: "个人",
+      name: "Personal",
       isDefault: false,
       projects: [
-        { path: "D:\\Sandbox\\notes-app", name: "notes-app", initials: "NA", color: "#3b82f6", exists: true, current: false },
-        { path: "D:\\Sandbox\\photo-gallery", name: "photo-gallery", initials: "PG", color: "#0ea5e9", exists: true, current: false },
-        { path: "D:\\Sandbox\\music-player", name: "music-player", initials: "MP", color: "#d946ef", exists: true, current: false },
+        { path: "D:\\Sandbox\\notes-app", name: "notes-app", initials: "NA", color: "#3b82f6", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Sandbox\\photo-gallery", name: "photo-gallery", initials: "PG", color: "#0ea5e9", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Sandbox\\music-player", name: "music-player", initials: "MP", color: "#d946ef", exists: true, current: false, isWorktree: false, worktrees: [] },
       ],
     },
     {
       name: "",
       isDefault: true,
       projects: [
-        { path: "D:\\Labs\\prototype-ui", name: "prototype-ui", initials: "PU", color: "#10b981", exists: true, current: false },
-        { path: "D:\\Archive\\old-landing", name: "old-landing", initials: "OL", color: "#ef4444", exists: false, current: false },
+        { path: "D:\\Labs\\prototype-ui", name: "prototype-ui", initials: "PU", color: "#10b981", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Archive\\old-landing", name: "old-landing", initials: "OL", color: "#ef4444", exists: false, current: false, isWorktree: false, worktrees: [] },
       ],
     },
   ],
   total: 8,
-  openInNewWindow: false,
+  hasWorkspace: true,
+  worktreeCount: 4,
 };
 
 const DARK = `
@@ -155,4 +199,17 @@ function shot(name, extra, height) {
   console.log("wrote docs/screenshots/" + name + ".png");
 }
 
-shot("sidebar", "", 560);
+// The listing is the first thing anyone sees, so the screenshot shows the
+// feature that sets this extension apart: a project with its git worktrees
+// folded out. It is expanded by clicking the badge, which is what a user does —
+// driving the real control keeps the picture honest about how it looks.
+const EXPAND_WORKTREES = `
+  // Deferred: the state arrives through postMessage, which is delivered after
+  // the current script finishes, so the list is still empty right here.
+  setTimeout(() => {
+    const badge = document.querySelector(".badge.toggle");
+    if (badge) badge.click();
+  }, 100);
+`;
+
+shot("sidebar", EXPAND_WORKTREES, 640);

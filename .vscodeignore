@@ -37,11 +37,13 @@ scripts/**
 .p-*
 .preview*
 .t-*
+.tmp-*
+.zoom*
 .listing.*
 .candidates.*
 .shot-*
 
-# The marketplace listing body is README.md, which is written in Chinese for the
-# primary audience. README.en.md is the English translation for the repository;
-# shipping it would only add weight to the VSIX.
+# The marketplace listing body is README.md: English first, with the Chinese
+# translation in a collapsible block at the end. There is no second README to
+# ship.
 README.en.md

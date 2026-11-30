@@ -537,8 +537,11 @@ body.reordering .group-head { cursor: grabbing; }
 .wt-row.current { background: var(--vscode-list-inactiveSelectionBackground); }
 .wt-row.missing { opacity: 0.55; }
 
+/* The label keeps its natural width so its tags sit directly after it, the way a
+   card's do. Letting it fill the row pushed a lone DETACHED badge to the far edge,
+   where it read as a separate column rather than as a note about this row. */
 .wt-branch {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
