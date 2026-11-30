@@ -7,6 +7,7 @@ import {
   deleteGroup,
   moveProjectToGroup,
   openProject,
+  openWorktree,
   pickThenOpen,
   removeProject,
   renameGroup,
@@ -17,17 +18,18 @@ import { defaultNameFor } from "./pathUtils";
 import type { OpenMode } from "./protocol";
 import { ProjectStore } from "./store";
 import { ProjectsViewProvider } from "./view/provider";
+import { clearWorktreeCache } from "./worktree";
 
 export function activate(context: vscode.ExtensionContext): void {
   const store = new ProjectStore(context);
 
   const provider = new ProjectsViewProvider(context.extensionUri, {
     store,
-    isOpenInNewWindow,
     addFromFolder: () => addFromFolder(store),
     addCurrentWorkspace: () => addCurrentWorkspace(store),
     pickThenOpen: (mode) => pickThenOpen(store, mode),
     openProject: (path, mode) => openProject(store, path, mode),
+    openWorktree: (path, mode) => openWorktree(path, mode),
     removeProject: (path) => removeProject(store, path),
     revealProject,
     createGroup: () => createGroup(store),
@@ -45,7 +47,13 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  const refresh = (): void => void provider.pushState();
+  // The toolbar refresh is the one place a user can ask for a re-read on demand,
+  // so it drops the cached worktree listings: a worktree created in a terminal a
+  // moment ago should appear without waiting out the TTL.
+  const refresh = (): void => {
+    clearWorktreeCache();
+    void provider.pushState();
+  };
 
   const register = <Args extends unknown[]>(
     id: string,
@@ -183,9 +191,12 @@ async function pickProject(store: ProjectStore): Promise<string | undefined> {
 }
 
 function defaultMode(): OpenMode {
-  return isOpenInNewWindow() ? "new" : "current";
+  // `auto` is the smart default: reuse an empty window, open a new one when a
+  // folder is already loaded. The setting is an escape hatch for people who want
+  // a fresh window every time, including from an empty one.
+  return isAlwaysNewWindow() ? "new" : "auto";
 }
 
-function isOpenInNewWindow(): boolean {
+function isAlwaysNewWindow(): boolean {
   return vscode.workspace.getConfiguration("projectRail").get<boolean>("openInNewWindow", false);
 }

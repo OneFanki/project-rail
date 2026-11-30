@@ -59,6 +59,12 @@ const LANGUAGES = {
     groupEmpty: "Empty",
     emptyNoProjects: "No projects yet. Use Add to pin a folder.",
     emptyNoMatch: "No project matches this search.",
+    tagWorktree: "WORKTREE",
+    worktreeExpand: "Show worktrees",
+    worktreeCollapse: "Hide worktrees",
+    worktreeDetached: "detached",
+    worktreeMissing: "MISSING",
+    worktreeListLabel: "Worktrees of \u0000",
   },
   zh: {
     searchPlaceholder: "搜索项目",
@@ -85,6 +91,12 @@ const LANGUAGES = {
     groupEmpty: "空分组",
     emptyNoProjects: "还没有项目，点「添加」认领一个文件夹。",
     emptyNoMatch: "没有匹配的项目。",
+    tagWorktree: "工作树",
+    worktreeExpand: "展开工作树",
+    worktreeCollapse: "收起工作树",
+    worktreeDetached: "游离",
+    worktreeMissing: "路径丢失",
+    worktreeListLabel: "\u0000 的工作树",
   },
 };
 
@@ -124,43 +136,53 @@ const STATE = {
       name: "Work",
       isDefault: false,
       projects: [
-        { path: "D:\\Projects\\web-storefront", name: "web-storefront", initials: "ZC", color: "#8b5cf6", exists: true, current: true },
-        { path: "D:\\Projects\\admin-dashboard", name: "admin-dashboard", initials: "ZF", color: "#a855f7", exists: true, current: false },
-        { path: "D:\\Projects\\data-service", name: "data-service", initials: "RD", color: "#f59e0b", exists: true, current: false },
-        { path: "D:\\Archive\\old-landing", name: "old-landing", initials: "ZC", color: "#ec4899", exists: false, current: false },
+        {
+          path: "D:\\Projects\\web-storefront",
+          name: "web-storefront",
+          initials: "WS",
+          color: "#8b5cf6",
+          exists: true,
+          current: true,
+          isWorktree: false,
+          worktrees: [
+            { path: "D:\\Projects\\wt\\checkout-flow", label: "wt/checkout-flow", detached: false, exists: true, current: false },
+            { path: "D:\\Projects\\wt\\price-rules", label: "wt/price-rules", detached: false, exists: true, current: false },
+            { path: "D:\\Projects\\wt\\a3d4c78", label: "a3d4c78", detached: true, exists: true, current: false },
+            { path: "D:\\Projects\\wt\\removed", label: "wt/removed", detached: false, exists: false, current: false },
+          ],
+        },
+        { path: "D:\\Projects\\admin-dashboard", name: "admin-dashboard", initials: "AD", color: "#a855f7", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Projects\\data-service", name: "data-service", initials: "DS", color: "#d97706", exists: true, current: false, isWorktree: false, worktrees: [] },
       ],
     },
     {
       name: "Personal",
       isDefault: false,
       projects: [
-        { path: "D:\\Sandbox\\notes-app", name: "notes-app", initials: "DO", color: "#3b82f6", exists: true, current: false },
-        { path: "D:\\Sandbox\\photo-gallery", name: "photo-gallery", initials: "EN", color: "#0ea5e9", exists: true, current: false },
-        { path: "D:\\Sandbox\\old-app", name: "old-app", initials: "RE", color: "#ef4444", exists: true, current: false },
+        { path: "D:\\Sandbox\\notes-app", name: "notes-app", initials: "NA", color: "#3b82f6", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Sandbox\\web-storefront-branch", name: "web-storefront-branch", initials: "WS", color: "#0ea5e9", exists: true, current: false, isWorktree: true, worktrees: [] },
       ],
     },
-    {
-      name: "空分组示例",
-      isDefault: false,
-      projects: [],
-    },
+    { name: "空分组示例", isDefault: false, projects: [] },
     {
       name: "",
       isDefault: true,
       projects: [
-        { path: "D:\\Labs\\prototype-ui", name: "prototype-ui", initials: "ZC", color: "#10b981", exists: true, current: false },
+        { path: "D:\\Labs\\prototype-ui", name: "prototype-ui", initials: "PU", color: "#10b981", exists: true, current: false, isWorktree: false, worktrees: [] },
+        { path: "D:\\Archive\\old-landing", name: "old-landing", initials: "OL", color: "#6b7280", exists: false, current: false, isWorktree: false, worktrees: [] },
       ],
     },
   ],
   total: 8,
-  openInNewWindow: false,
+  hasWorkspace: true,
+  worktreeCount: 4,
 };
 
 function page(theme, strings, extra = "") {
   const stringsJson = JSON.stringify(strings).replace(/</g, "\\u003c");
   const stateJson = JSON.stringify(STATE);
   return `<!doctype html><html><head><meta charset="utf-8">
-<style>:root{${theme}} body{width:330px}</style>
+<style>:root{${theme}} html{background:var(--vscode-sideBar-background)} body{width:330px;background:var(--vscode-sideBar-background)}</style>
 <style>${STYLES}</style></head><body>
 <div class="top">
   <input id="search" type="search" autocomplete="off" spellcheck="false">
@@ -211,4 +233,24 @@ shot(
     'setTimeout(()=>{const c=document.querySelectorAll(".card")[1];const r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:r.left+120,clientY:r.bottom}));},60);',
   ),
   "330,620",
+);
+
+// Worktree list open, so the nested rows are visible in review.
+shot(
+  "worktrees-zh",
+  page(
+    DARK,
+    LANGUAGES.zh,
+    'setTimeout(()=>{document.querySelector(".wt-toggle").click();},60);',
+  ),
+  "330,760",
+);
+shot(
+  "worktrees-light-zh",
+  page(
+    LIGHT,
+    LANGUAGES.zh,
+    'setTimeout(()=>{document.querySelector(".wt-toggle").click();},60);',
+  ),
+  "330,760",
 );

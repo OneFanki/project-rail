@@ -55,6 +55,12 @@ const STRINGS = {
   groupEmpty: "Empty",
   emptyNoProjects: "No projects yet.",
   emptyNoMatch: "No match.",
+  tagWorktree: "WORKTREE",
+  worktreeExpand: "Show worktrees",
+  worktreeCollapse: "Hide worktrees",
+  worktreeDetached: "detached",
+  worktreeMissing: "MISSING",
+  worktreeListLabel: "Worktrees of \u0000",
 };
 
 const STATE = {
@@ -63,8 +69,20 @@ const STATE = {
       name: "Work",
       isDefault: false,
       projects: [
-        { path: "C:\\a\\one", name: "one", initials: "ON", color: "#8b5cf6", exists: true, current: false },
-        { path: "C:\\a\\two", name: "two", initials: "TW", color: "#a855f7", exists: true, current: false },
+        {
+          path: "C:\\a\\one",
+          name: "one",
+          initials: "ON",
+          color: "#8b5cf6",
+          exists: true,
+          current: false,
+          isWorktree: false,
+          worktrees: [
+            { path: "C:\\a\\one-wt", label: "wt/feature", detached: false, exists: true, current: false },
+            { path: "C:\\a\\one-detached", label: "a3d4c78", detached: true, exists: true, current: false },
+          ],
+        },
+        { path: "C:\\a\\two", name: "two", initials: "TW", color: "#a855f7", exists: true, current: false, isWorktree: false, worktrees: [] },
       ],
     },
     {
@@ -76,12 +94,13 @@ const STATE = {
       name: "",
       isDefault: true,
       projects: [
-        { path: "C:\\a\\three", name: "three", initials: "TH", color: "#0ea5e9", exists: true, current: false },
+        { path: "C:\\a\\three", name: "three", initials: "TH", color: "#0ea5e9", exists: true, current: false, isWorktree: true, worktrees: [] },
       ],
     },
   ],
   total: 3,
-  openInNewWindow: false,
+  hasWorkspace: true,
+  worktreeCount: 2,
 };
 
 const theme = `
@@ -237,4 +256,116 @@ results.dropOnCollapsedGroup = scenario(
 `,
 );
 
-console.log(JSON.stringify(results, null, 2));
+// 7. Worktrees stay collapsed until the toggle is clicked, then expand.
+results.worktreeToggle = scenario(
+  "wttoggle",
+  `
+  const block = document.querySelector(".card-block");
+  results.collapsedByDefault = !block.classList.contains("expanded");
+  results.listHidden = getComputedStyle(block.querySelector(".wt-list")).display === "none";
+  block.querySelector(".wt-toggle").click();
+  results.expandedAfterClick = block.classList.contains("expanded");
+  results.listShown = getComputedStyle(block.querySelector(".wt-list")).display !== "none";
+  block.querySelector(".wt-toggle").click();
+  results.collapsedAgain = !block.classList.contains("expanded");
+`,
+);
+
+// 8. Clicking a worktree row asks the host to open the worktree, not the project.
+results.worktreeClick = scenario(
+  "wtclick",
+  `
+  document.querySelector(".card-block .wt-toggle").click();
+  const row = document.querySelector(".wt-row");
+  row.dispatchEvent(new MouseEvent("click", {bubbles:true}));
+  const sent = window.__messages.filter(m => m.type === "openWorktree");
+  results.count = sent.length;
+  results.path = sent[0] && sent[0].path;
+  results.mode = sent[0] && sent[0].mode;
+`,
+);
+
+// 9. A plain click on a card sends "auto", so the host decides where it lands.
+results.cardClickMode = scenario(
+  "autmode",
+  `
+  document.querySelector(".card").dispatchEvent(new MouseEvent("click", {bubbles:true}));
+  const sent = window.__messages.filter(m => m.type === "open");
+  results.mode = sent[0] && sent[0].mode;
+`,
+);
+
+// 10. Typing a branch name keeps the project and reveals the matching worktree.
+results.searchByBranch = scenario(
+  "wtsearch",
+  `
+  const search = document.getElementById("search");
+  search.value = "feature";
+  search.dispatchEvent(new Event("input", {bubbles:true}));
+  const blocks = [...document.querySelectorAll(".card-block")];
+  results.blocks = blocks.length;
+  results.expanded = blocks[0] && blocks[0].classList.contains("expanded");
+  results.branches = [...document.querySelectorAll(".wt-branch")].map(e => e.textContent);
+`,
+);
+
+const failures = [];
+const check = (name, condition, detail) => {
+  if (!condition) failures.push(detail ? `${name}: ${detail}` : name);
+};
+
+// Menus
+check("add menu opens on click", results.closeOnOutsideClick.opened);
+check("add menu closes on outside click", results.closeOnOutsideClick.closed);
+check("add menu opens once", results.toggleAddButton.afterFirst);
+check("add menu closes on second click", results.toggleAddButton.afterSecond);
+check("menu closes when a card is clicked", results.closeOnCardClick.closed);
+check("card click still reaches the host", results.closeOnCardClick.sent === 1);
+
+// Groups
+check(
+  "every group renders a header, ungrouped included",
+  results.groupHeaders.headers.join(",") === "Work,EmptyGroup,Ungrouped",
+  results.groupHeaders.headers.join(","),
+);
+check("an empty group still renders", results.groupHeaders.emptyGroupShown);
+check("an empty group shows its hint", results.groupHeaders.emptyHintShown === 1);
+check(
+  "dropping on an empty group sends its name",
+  results.dropOnEmptyGroup.sent[0]?.group === "EmptyGroup",
+);
+check("a collapsed group still accepts drops", results.dropOnCollapsedGroup.sent === 1);
+
+// Worktrees
+check("worktrees are collapsed by default", results.worktreeToggle.collapsedByDefault);
+check("a collapsed worktree list is not displayed", results.worktreeToggle.listHidden);
+check("the toggle expands the list", results.worktreeToggle.expandedAfterClick);
+check("the expanded list is displayed", results.worktreeToggle.listShown);
+check("the toggle collapses it again", results.worktreeToggle.collapsedAgain);
+check("clicking a worktree opens the worktree", results.worktreeClick.count === 1);
+check(
+  "the worktree path is the one that was clicked",
+  results.worktreeClick.path === "C:\\a\\one-wt",
+  results.worktreeClick.path,
+);
+check(
+  "a plain click asks the host to decide the window",
+  results.cardClickMode.mode === "auto",
+  results.cardClickMode.mode,
+);
+check("a plain worktree click asks the host too", results.worktreeClick.mode === "auto");
+check("typing a branch name keeps the project visible", results.searchByBranch.blocks === 1);
+check("a branch match opens the worktree list", results.searchByBranch.expanded);
+check(
+  "only the matching branch is listed",
+  results.searchByBranch.branches.join(",") === "wt/feature",
+  results.searchByBranch.branches.join(","),
+);
+
+if (failures.length > 0) {
+  console.error(`\n${failures.length} check(s) failed:`);
+  for (const failure of failures) console.error(`  - ${failure}`);
+  process.exitCode = 1;
+} else {
+  console.log(`all ${Object.keys(results).length} scenarios passed`);
+}

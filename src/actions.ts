@@ -72,11 +72,12 @@ export async function addCurrentAndOpen(store: ProjectStore, mode: OpenMode): Pr
  * Picks a folder, pins it, and opens it in the requested window.
  */
 export async function pickThenOpen(store: ProjectStore, mode: OpenMode): Promise<void> {
+  const openInNew = resolveMode(mode, vscode.workspace.workspaceFolders) === "new";
   const folders = await vscode.window.showOpenDialog({
     canSelectFiles: false,
     canSelectFolders: true,
     canSelectMany: false,
-    openLabel: mode === "new" ? t("Open in New Window") : t("Open"),
+    openLabel: openInNew ? t("Open in New Window") : t("Open"),
     title: t("Select a folder to open as a project"),
   });
   if (!folders || folders.length === 0) {
@@ -90,6 +91,11 @@ export async function pickThenOpen(store: ProjectStore, mode: OpenMode): Promise
 
 /**
  * Opens a pinned project.
+ *
+ * `auto` — what a plain click sends — resolves here rather than in the webview,
+ * because only the host knows whether a folder is currently open. Nothing open
+ * means the project can safely take over the window; something already open means
+ * a new window, so a stray click never discards the current workspace.
  */
 export async function openProject(
   store: ProjectStore,
@@ -111,16 +117,31 @@ export async function openProject(
   }
 
   const folders = vscode.workspace.workspaceFolders;
-  if (
-    mode === "current" &&
-    folders?.length === 1 &&
-    isSamePath(folders[0].uri.fsPath, projectPath)
-  ) {
+  const alreadyOpen = folders?.length === 1 && isSamePath(folders[0].uri.fsPath, projectPath);
+
+  if (alreadyOpen) {
     void vscode.window.showInformationMessage(t("{0} is already open.", name));
     return;
   }
 
-  await openFolder(projectPath, mode);
+  await openFolder(projectPath, resolveMode(mode, folders));
+}
+
+/**
+ * Turns a requested mode into the one actually used.
+ *
+ * `auto` means "do not lose anything": an empty window is reused, a window with
+ * a folder in it is left alone and a new one is opened.
+ */
+function resolveMode(
+  mode: OpenMode,
+  folders: readonly vscode.WorkspaceFolder[] | undefined,
+): "current" | "new" {
+  if (mode !== "auto") {
+    return mode;
+  }
+  const hasWorkspace = folders !== undefined && folders.length > 0;
+  return hasWorkspace ? "new" : "current";
 }
 
 /** Removes a pinned project. The folder itself is never touched. */
@@ -135,6 +156,30 @@ export async function removeProject(store: ProjectStore, projectPath: string): P
   if (answer === removeLabel) {
     await store.remove(projectPath);
   }
+}
+
+/**
+ * Opens a worktree of a project.
+ *
+ * Deliberately separate from `openProject`: a worktree is not a pinned entry, so
+ * there is nothing to remove from the list when its folder is gone. It only
+ * reports the problem and lets git own that state.
+ */
+export async function openWorktree(worktreePath: string, mode: OpenMode): Promise<void> {
+  if (!fs.existsSync(worktreePath)) {
+    void vscode.window.showErrorMessage(t("{0} no longer exists.", worktreePath));
+    return;
+  }
+
+  const folders = vscode.workspace.workspaceFolders;
+  const alreadyOpen = folders?.length === 1 && isSamePath(folders[0].uri.fsPath, worktreePath);
+
+  if (alreadyOpen) {
+    void vscode.window.showInformationMessage(t("{0} is already open.", worktreePath));
+    return;
+  }
+
+  await openFolder(worktreePath, resolveMode(mode, folders));
 }
 
 export function revealProject(projectPath: string): void {

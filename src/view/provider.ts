@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import type { HostToWebview, OpenMode, WebviewToHost } from "../protocol";
+import { isLinkedWorktree, readWorktrees } from "../worktree";
 import { buildState } from "./state";
 
 /**
@@ -51,12 +52,16 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
 
     const folders = vscode.workspace.workspaceFolders;
     const current = folders?.length === 1 ? folders[0].uri.fsPath : undefined;
-    const state = await buildState(
-      this.deps.store.list(),
-      this.deps.store.groups(),
-      current,
-      this.deps.isOpenInNewWindow(),
-    );
+
+    // Git is asked again on every push: worktrees are created and removed by hand
+    // while the panel is open, so a list cached from a previous render would show
+    // state that no longer exists. `readWorktrees` keeps its own short TTL, which
+    // is what stops a burst of refreshes from spawning a process per project.
+    const state = await buildState(this.deps.store.list(), this.deps.store.groups(), current, {
+      hasWorkspace: current !== undefined,
+      readWorktrees: (projectPath) => readWorktrees(projectPath),
+      isLinkedWorktree: (folderPath) => isLinkedWorktree(folderPath),
+    });
 
     const message: HostToWebview = { type: "state", state };
     void this.view.webview.postMessage(message);
@@ -75,6 +80,9 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
         break;
       case "open":
         await this.deps.openProject(message.path, message.mode);
+        break;
+      case "openWorktree":
+        await this.deps.openWorktree(message.path, message.mode);
         break;
       case "pickAndOpen":
         await this.deps.pickThenOpen(message.mode);
@@ -148,10 +156,16 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
       dragHint: vscode.l10n.t("Drag a project here to add it to this group"),
       tagOpen: vscode.l10n.t("OPEN"),
       tagMissing: vscode.l10n.t("MISSING"),
+      tagWorktree: vscode.l10n.t("WORKTREE"),
       groupUngrouped: vscode.l10n.t("Ungrouped"),
       groupEmpty: vscode.l10n.t("Empty"),
       emptyNoProjects: vscode.l10n.t("No projects yet. Use Add to pin a folder."),
       emptyNoMatch: vscode.l10n.t("No project matches this search."),
+      worktreeExpand: vscode.l10n.t("Show worktrees"),
+      worktreeCollapse: vscode.l10n.t("Hide worktrees"),
+      worktreeDetached: vscode.l10n.t("detached"),
+      worktreeMissing: vscode.l10n.t("MISSING"),
+      worktreeListLabel: vscode.l10n.t("Worktrees of {0}", "\u0000"),
     };
 
     return `<!doctype html>
@@ -200,19 +214,25 @@ interface UiStrings {
   dragHint: string;
   tagOpen: string;
   tagMissing: string;
+  tagWorktree: string;
   groupUngrouped: string;
   groupEmpty: string;
   emptyNoProjects: string;
   emptyNoMatch: string;
+  worktreeExpand: string;
+  worktreeCollapse: string;
+  worktreeDetached: string;
+  worktreeMissing: string;
+  worktreeListLabel: string;
 }
 
 export interface ProjectsViewDeps {
   store: { list(): { path: string; group: string }[]; groups(): string[] };
-  isOpenInNewWindow(): boolean;
   addFromFolder(): Promise<void>;
   addCurrentWorkspace(): Promise<void>;
   pickThenOpen(mode: OpenMode): Promise<void>;
   openProject(path: string, mode: OpenMode): Promise<void>;
+  openWorktree(path: string, mode: OpenMode): Promise<void>;
   removeProject(path: string): Promise<void>;
   revealProject(path: string): void;
   createGroup(): Promise<void>;
@@ -368,6 +388,90 @@ button { font-family: inherit; font-size: inherit; }
 .card.missing { opacity: 0.6; }
 .card.dragging { opacity: 0.4; }
 
+/* The expander column holds the worktree toggle and the badge stacked, so a card
+   with worktrees lines its name up with a card that has none. */
+.lead {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Arrow and count sit side by side in the gutter left of the badge. The count is
+   the visible affordance ("there is something under here"); the arrow only
+   confirms direction, so it stays small and dim. */
+.wt-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.wt-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+.wt-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.wt-toggle svg { transition: transform 90ms ease; opacity: 0.75; }
+.card-block.expanded .wt-toggle svg { transform: rotate(90deg); }
+
+.wt-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* The worktree list hangs off a vertical rule that lines up with the badge, so
+   the nesting is visible even when every row is the same colour. */
+.wt-list {
+  display: none;
+  margin: -1px 0 4px 0;
+  padding-left: 9px;
+  border-left: 1px solid var(--vscode-tree-indentGuidesStroke, rgba(128, 128, 128, 0.35));
+  margin-left: 15px;
+}
+
+.card-block.expanded .wt-list { display: block; }
+
+.wt-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px 4px 6px;
+  margin-bottom: 1px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  font-size: 12px;
+}
+
+.wt-row:hover { background: var(--vscode-list-hoverBackground); }
+.wt-row:focus-visible { box-shadow: inset 0 0 0 1px var(--vscode-focusBorder); }
+.wt-row.current { background: var(--vscode-list-inactiveSelectionBackground); }
+.wt-row.missing { opacity: 0.55; }
+
+.wt-branch {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11.5px;
+  color: var(--vscode-foreground);
+}
+
+.wt-branch.detached { color: var(--vscode-descriptionForeground); }
+
+.tag.wt { color: var(--vscode-charts-blue, var(--vscode-terminal-ansiBlue, #3794ff)); }
+.tag.muted { color: var(--vscode-descriptionForeground); }
+
 .badge {
   flex: 0 0 auto;
   display: grid;
@@ -498,8 +602,13 @@ const addButton = document.getElementById("add-menu");
 addButton.querySelector("span").textContent = STRINGS.add;
 search.placeholder = STRINGS.searchPlaceholder;
 
-let state = { groups: [], total: 0, openInNewWindow: false };
+let state = { groups: [], total: 0, hasWorkspace: false, worktreeCount: 0 };
 const collapsed = new Set();
+
+// Which projects have their worktree list open. Kept in the webview rather than
+// in globalState: it is a view preference, and persisting it across windows would
+// mean every window fights over one value.
+const expandedWorktrees = new Set();
 
 // Whether the open menu was opened by the add button. Clicking that button again
 // has to close the menu rather than reposition it.
@@ -570,19 +679,42 @@ window.addEventListener("message", (event) => {
   }
 });
 
-function open(path, mode) {
-  if (mode === "default") {
-    mode = state.openInNewWindow ? "new" : "current";
-  }
-  vscode.postMessage({ type: "open", path, mode });
+function open(path, mode, kind) {
+  // "default" means the plain click. The host decides where it lands: an empty
+  // window can take the project, a window with work in it gets a new one. The
+  // webview does not second-guess that, because only the host sees the workspace.
+  if (mode === "default") mode = "auto";
+  vscode.postMessage({ type: kind === "worktree" ? "openWorktree" : "open", path, mode });
 }
 
 function render() {
   const query = search.value.trim().toLowerCase();
+
+  // A project matches by its own name or path, or by any of its worktrees: typing
+  // a branch name is the fastest way to reach a worktree, and a project that only
+  // matched through one would otherwise be filtered out entirely.
   const matches = (project) =>
     query === "" ||
     project.name.toLowerCase().includes(query) ||
-    project.path.toLowerCase().includes(query);
+    project.path.toLowerCase().includes(query) ||
+    (project.worktrees || []).some(
+      (worktree) =>
+        worktree.label.toLowerCase().includes(query) ||
+        worktree.path.toLowerCase().includes(query),
+    );
+
+  // While searching, only the worktrees that matched are shown, and their list is
+  // forced open: hiding the matched row behind a collapsed toggle would make the
+  // search look broken.
+  const visibleWorktrees = (project) => {
+    const all = project.worktrees || [];
+    if (query === "") return all;
+    return all.filter(
+      (worktree) =>
+        worktree.label.toLowerCase().includes(query) ||
+        worktree.path.toLowerCase().includes(query),
+    );
+  };
 
   list.textContent = "";
 
@@ -607,7 +739,7 @@ function render() {
     const body = document.createElement("div");
     body.className = "group-body";
     for (const project of projects) {
-      body.appendChild(buildCard(project));
+      body.appendChild(buildCard(project, visibleWorktrees(project), query !== ""));
     }
     if (projects.length === 0 && query === "") {
       const hint = document.createElement("div");
@@ -720,7 +852,7 @@ function buildGroupHead(group, count, isCollapsed) {
   return head;
 }
 
-function buildCard(project) {
+function buildCard(project, worktrees, forceExpanded) {
   const card = document.createElement("div");
   card.className = "card";
   card.dataset.path = project.path;
@@ -745,6 +877,7 @@ function buildCard(project) {
   name.appendChild(document.createTextNode(project.name));
   if (project.current) name.appendChild(tag(STRINGS.tagOpen, "open"));
   if (!project.exists) name.appendChild(tag(STRINGS.tagMissing, "warn"));
+  if (project.isWorktree) name.appendChild(tag(STRINGS.tagWorktree, "wt"));
 
   const path = document.createElement("div");
   path.className = "path";
@@ -789,8 +922,137 @@ function buildCard(project) {
   });
   card.addEventListener("dragend", () => card.classList.remove("dragging"));
 
-  card.append(badge, text, more);
-  return card;
+  const hasWorktrees = worktrees.length > 0;
+
+  // The expander sits where the badge is for a plain card, so the badge column
+  // stays one width and the names line up across cards.
+  const lead = document.createElement("div");
+  lead.className = "lead";
+  if (hasWorktrees) {
+    lead.appendChild(buildWorktreeToggle(project, worktrees.length));
+  }
+  lead.appendChild(badge);
+
+  card.append(lead, text, more);
+
+  if (!hasWorktrees) {
+    return card;
+  }
+
+  // A wrapper so the card and its worktrees can be laid out as one block while
+  // the card itself keeps its rounded corners and hover state.
+  const wrapper = document.createElement("div");
+  wrapper.className = "card-block";
+  wrapper.dataset.path = project.path;
+  wrapper.appendChild(card);
+  wrapper.appendChild(buildWorktreeList(project, worktrees));
+
+  if (forceExpanded || expandedWorktrees.has(project.path)) {
+    wrapper.classList.add("expanded");
+    card.setAttribute("aria-expanded", "true");
+  }
+  return wrapper;
+}
+
+function buildWorktreeToggle(project, count) {
+  const button = document.createElement("button");
+  button.className = "wt-toggle";
+  button.type = "button";
+  button.title = count + " \\u2014 " + STRINGS.worktreeExpand;
+  button.setAttribute("aria-label", STRINGS.worktreeExpand);
+  button.setAttribute("aria-expanded", expandedWorktrees.has(project.path) ? "true" : "false");
+
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("viewBox", "0 0 16 16");
+  chevron.setAttribute("width", "10");
+  chevron.setAttribute("height", "10");
+  const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  arrow.setAttribute("d", "M6 4l4 4-4 4");
+  arrow.setAttribute("stroke", "currentColor");
+  arrow.setAttribute("stroke-width", "1.6");
+  arrow.setAttribute("fill", "none");
+  arrow.setAttribute("stroke-linecap", "round");
+  chevron.appendChild(arrow);
+  button.appendChild(chevron);
+
+  const badge = document.createElement("span");
+  badge.className = "wt-count";
+  badge.textContent = String(count);
+  button.appendChild(badge);
+
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const wrapper = button.closest(".card-block");
+    const card = wrapper.querySelector(".card");
+    const nowExpanded = !expandedWorktrees.has(project.path);
+    if (nowExpanded) expandedWorktrees.add(project.path);
+    else expandedWorktrees.delete(project.path);
+    wrapper.classList.toggle("expanded", nowExpanded);
+    card.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
+    button.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
+    button.title = count + " \\u2014 " +
+      (nowExpanded ? STRINGS.worktreeCollapse : STRINGS.worktreeExpand);
+  });
+
+  return button;
+}
+
+function buildWorktreeList(project, worktrees) {
+  const list = document.createElement("div");
+  list.className = "wt-list";
+  list.setAttribute("role", "group");
+  list.setAttribute("aria-label", STRINGS.worktreeListLabel.replace("\\u0000", project.name));
+
+  for (const worktree of worktrees) {
+    list.appendChild(buildWorktreeRow(worktree));
+  }
+  return list;
+}
+
+function buildWorktreeRow(worktree) {
+  const row = document.createElement("div");
+  row.className = "wt-row";
+  row.tabIndex = 0;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", worktree.current ? "true" : "false");
+  row.dataset.path = worktree.path;
+  row.title = worktree.path;
+  if (worktree.current) row.classList.add("current");
+  if (!worktree.exists) row.classList.add("missing");
+
+  const branch = document.createElement("span");
+  branch.className = "wt-branch";
+  branch.textContent = worktree.label;
+  if (worktree.detached) branch.classList.add("detached");
+
+  row.appendChild(branch);
+
+  if (worktree.detached) {
+    row.appendChild(tag(STRINGS.worktreeDetached, "muted"));
+  }
+  if (worktree.current) row.appendChild(tag(STRINGS.tagOpen, "open"));
+  if (!worktree.exists) row.appendChild(tag(STRINGS.worktreeMissing, "warn"));
+
+  row.addEventListener("click", () => open(worktree.path, "default", "worktree"));
+  row.addEventListener("auxclick", (event) => {
+    if (event.button === 1) {
+      event.preventDefault();
+      open(worktree.path, "new", "worktree");
+    }
+  });
+  row.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    showWorktreeMenu(worktree, event.clientX, event.clientY);
+    menuOwner = "card";
+  });
+  row.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open(worktree.path, "default", "worktree");
+    }
+  });
+
+  return row;
 }
 
 function tag(label, extra) {
@@ -844,6 +1106,23 @@ function showProjectMenu(project, x, y) {
   menuItem(menu, STRINGS.remove, () =>
     vscode.postMessage({ type: "remove", path: project.path }), "danger");
 
+  revealMenu(x, y);
+}
+
+function showWorktreeMenu(worktree, x, y) {
+  menu.textContent = "";
+  caption(menu, worktree.label);
+
+  if (worktree.exists) {
+    menuItem(menu, STRINGS.openCurrent, () => open(worktree.path, "current", "worktree"));
+    menuItem(menu, STRINGS.openNew, () => open(worktree.path, "new", "worktree"));
+    separator(menu);
+    menuItem(menu, STRINGS.reveal, () =>
+      vscode.postMessage({ type: "reveal", path: worktree.path }));
+  }
+
+  // No "remove" entry: a worktree is not a pinned project, so the list holds
+  // nothing to remove. Deleting it is git's job (worktree remove).
   revealMenu(x, y);
 }
 
