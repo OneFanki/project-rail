@@ -167,8 +167,7 @@ export class ProjectsViewProvider implements vscode.WebviewViewProvider {
       groupEmpty: vscode.l10n.t("Empty"),
       emptyNoProjects: vscode.l10n.t("No projects yet. Use Add to pin a folder."),
       emptyNoMatch: vscode.l10n.t("No project matches this search."),
-      worktreeExpand: vscode.l10n.t("Show worktrees"),
-      worktreeCollapse: vscode.l10n.t("Hide worktrees"),
+      worktreeToggle: vscode.l10n.t("Show or hide worktrees"),
       worktreeDetached: vscode.l10n.t("detached"),
       worktreeMissing: vscode.l10n.t("MISSING"),
       worktreeListLabel: vscode.l10n.t("Worktrees of {0}", "\u0000"),
@@ -225,8 +224,7 @@ interface UiStrings {
   groupEmpty: string;
   emptyNoProjects: string;
   emptyNoMatch: string;
-  worktreeExpand: string;
-  worktreeCollapse: string;
+  worktreeToggle: string;
   worktreeDetached: string;
   worktreeMissing: string;
   worktreeListLabel: string;
@@ -436,65 +434,30 @@ button { font-family: inherit; font-size: inherit; }
    card and the two read as one block. */
 .card-block.expanded > .card { background: var(--vscode-list-hoverBackground); }
 
-/* The expander column holds the worktree toggle and the badge stacked, so a card
-   with worktrees lines its name up with a card that has none. */
-/* The gutter is reserved on every card, whether or not the project has
-   worktrees. Without it, cards with a toggle start further right than cards
-   without one, and the badges stop lining up — which reads as a nesting bug
-   rather than a feature. */
-.lead {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
+/* The badge doubles as the expand control for cards that have worktrees.
+   Hovering swaps the initials for a chevron, so the affordance appears on the
+   thing that gets clicked: a 30px tile instead of a 24px sliver beside it, and
+   no extra column — which is also why every badge lines up without reserving a
+   gutter. */
+.badge .badge-chevron { display: none; }
 
-.wt-gutter {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  /* Wide enough for the chevron plus two digits; see .wt-count. */
-  width: 24px;
-}
+.badge.toggle { cursor: pointer; }
+.badge.toggle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
 
-/* Arrow and count share the gutter. The count is right-aligned so "5" and "10"
-   both end at the same x, and the arrow to their left never shifts. */
-.wt-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 1px;
-  width: 100%;
-  padding: 2px 1px;
-  border: none;
-  border-radius: 3px;
-  background: none;
-  color: var(--vscode-descriptionForeground);
-  cursor: pointer;
-  font-size: 10px;
-  line-height: 1;
-}
+.card-block:hover .badge.toggle .badge-text,
+.badge.toggle:focus-visible .badge-text { display: none; }
 
-.wt-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
-.wt-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
-.wt-toggle svg { flex: 0 0 auto; opacity: 0.75; transition: transform 90ms ease; }
-.card-block.expanded .wt-toggle svg { transform: rotate(90deg); }
+.card-block:hover .badge.toggle .badge-chevron,
+.badge.toggle:focus-visible .badge-chevron { display: block; }
 
-.wt-count {
-  min-width: 11px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-/* The guide line sits under the badge column (card padding 7 + gutter 24 + gap 5),
-   so the worktrees read as children of the card above rather than as rows that
-   start further left than their parent. */
+.badge-chevron { transition: transform 90ms ease; }
+.card-block.expanded .badge-chevron { transform: rotate(90deg); }
+/* The guide line sits under the middle of the badge (card padding 7 + half of
+   the 30px badge), so the worktrees read as children of the card above rather
+   than as rows that start further left than their parent. */
 .wt-list {
   display: none;
-  margin: -1px 0 4px 36px;
+  margin: -1px 0 4px 22px;
   padding-left: 10px;
   border-left: 1px solid var(--vscode-tree-indentGuidesStroke, rgba(128, 128, 128, 0.35));
 }
@@ -1052,10 +1015,43 @@ function buildCard(project, worktrees, forceExpanded) {
   if (!project.exists) card.classList.add("missing");
   card.title = project.path;
 
+  const hasWorktrees = worktrees.length > 0;
+
   const badge = document.createElement("div");
   badge.className = "badge";
   badge.style.background = project.color;
-  badge.textContent = project.initials;
+
+  const initials = document.createElement("span");
+  initials.className = "badge-text";
+  initials.textContent = project.initials;
+  badge.appendChild(initials);
+
+  if (hasWorktrees) {
+    // The badge is the control: hover swaps the initials for a chevron and a
+    // click folds the worktree list. Clicking elsewhere on the card still opens
+    // the project, so the two actions stay separate without an extra row.
+    badge.classList.add("toggle");
+    badge.tabIndex = 0;
+    badge.setAttribute("role", "button");
+    badge.title = STRINGS.worktreeToggle;
+    badge.setAttribute("aria-label", STRINGS.worktreeToggle);
+    badge.appendChild(buildBadgeChevron());
+
+    badge.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleWorktrees(project.path);
+    });
+    badge.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleWorktrees(project.path);
+      }
+    });
+    // The card's own menu is for the project; suppressing it here keeps a
+    // right-click on the toggle from offering to remove the parent project.
+    badge.addEventListener("contextmenu", (event) => event.stopPropagation());
+  }
 
   const text = document.createElement("div");
   text.className = "text";
@@ -1076,7 +1072,7 @@ function buildCard(project, worktrees, forceExpanded) {
   const more = document.createElement("button");
   more.className = "more";
   more.type = "button";
-  more.textContent = "\\u22ef";
+  more.textContent = "⋯";
   more.title = STRINGS.moreActions;
   more.setAttribute("aria-label", STRINGS.moreActionsFor.replace("\\u0000", project.name));
   more.addEventListener("click", (event) => {
@@ -1115,22 +1111,7 @@ function buildCard(project, worktrees, forceExpanded) {
     document.body.dataset.dragging = "";
   });
 
-  const hasWorktrees = worktrees.length > 0;
-
-  // The gutter is always there, even when empty: it is what keeps the badges of
-  // projects with and without worktrees at the same x.
-  const gutter = document.createElement("div");
-  gutter.className = "wt-gutter";
-  if (hasWorktrees) {
-    gutter.appendChild(buildWorktreeToggle(project, worktrees.length));
-  }
-
-  const lead = document.createElement("div");
-  lead.className = "lead";
-  lead.appendChild(gutter);
-  lead.appendChild(badge);
-
-  card.append(lead, text, more);
+  card.append(badge, text, more);
 
   if (!hasWorktrees) {
     return card;
@@ -1151,49 +1132,37 @@ function buildCard(project, worktrees, forceExpanded) {
   return wrapper;
 }
 
-function buildWorktreeToggle(project, count) {
-  const button = document.createElement("button");
-  button.className = "wt-toggle";
-  button.type = "button";
-  button.title = count + " \\u2014 " + STRINGS.worktreeExpand;
-  button.setAttribute("aria-label", STRINGS.worktreeExpand);
-  button.setAttribute("aria-expanded", expandedWorktrees.has(project.path) ? "true" : "false");
-
+/** The chevron shown inside a badge that doubles as the expand control. */
+function buildBadgeChevron() {
   const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  chevron.setAttribute("class", "badge-chevron");
   chevron.setAttribute("viewBox", "0 0 16 16");
-  chevron.setAttribute("width", "10");
-  chevron.setAttribute("height", "10");
+  chevron.setAttribute("width", "13");
+  chevron.setAttribute("height", "13");
+  chevron.setAttribute("aria-hidden", "true");
   const arrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  arrow.setAttribute("d", "M6 4l4 4-4 4");
+  arrow.setAttribute("d", "M6 3.5l4.5 4.5L6 12.5");
   arrow.setAttribute("stroke", "currentColor");
-  arrow.setAttribute("stroke-width", "1.6");
+  arrow.setAttribute("stroke-width", "2");
   arrow.setAttribute("fill", "none");
   arrow.setAttribute("stroke-linecap", "round");
+  arrow.setAttribute("stroke-linejoin", "round");
   chevron.appendChild(arrow);
-  button.appendChild(chevron);
+  return chevron;
+}
 
-  const badge = document.createElement("span");
-  badge.className = "wt-count";
-  // Past two digits the gutter would have to grow, which would move every badge
-  // in the list; "99+" keeps the column fixed.
-  badge.textContent = count > 99 ? "99+" : String(count);
-  button.appendChild(badge);
+/** Opens or closes one project's worktree list, in place. */
+function toggleWorktrees(path) {
+  const block = [...document.querySelectorAll(".card-block")]
+    .find((entry) => entry.dataset.path === path);
+  if (!block) return;
 
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const wrapper = button.closest(".card-block");
-    const card = wrapper.querySelector(".card");
-    const nowExpanded = !expandedWorktrees.has(project.path);
-    if (nowExpanded) expandedWorktrees.add(project.path);
-    else expandedWorktrees.delete(project.path);
-    wrapper.classList.toggle("expanded", nowExpanded);
-    card.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
-    button.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
-    button.title = count + " \\u2014 " +
-      (nowExpanded ? STRINGS.worktreeCollapse : STRINGS.worktreeExpand);
-  });
+  const nowExpanded = !expandedWorktrees.has(path);
+  if (nowExpanded) expandedWorktrees.add(path);
+  else expandedWorktrees.delete(path);
 
-  return button;
+  block.classList.toggle("expanded", nowExpanded);
+  block.querySelector(".card")?.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
 }
 
 function buildWorktreeList(project, worktrees) {

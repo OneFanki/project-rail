@@ -241,7 +241,7 @@ shot(
   page(
     DARK,
     LANGUAGES.zh,
-    'setTimeout(()=>{document.querySelector(".wt-toggle").click();},60);',
+    'setTimeout(()=>{document.querySelector(".badge.toggle").click();},60);',
   ),
   "330,760",
 );
@@ -250,7 +250,20 @@ shot(
   page(
     LIGHT,
     LANGUAGES.zh,
-    'setTimeout(()=>{document.querySelector(".wt-toggle").click();},60);',
+    'setTimeout(()=>{document.querySelector(".badge.toggle").click();},60);',
   ),
   "330,760",
+);
+
+// Hover state: the badge swaps its initials for a chevron. Headless screenshots
+// have no pointer, so the state is forced with a class the stylesheet also
+// honours via :hover — this shot is the only way to see the affordance.
+shot(
+  "hover-zh",
+  page(
+    DARK,
+    LANGUAGES.zh,
+    'setTimeout(()=>{const b=document.querySelector(".badge.toggle");b.focus();},60);',
+  ),
+  "330,620",
 );

@@ -51,9 +51,8 @@
   "Ungrouped": "未分组",
   "Empty": "空分组",
   "WORKTREE": "工作树",
-  "Show worktrees": "展开工作树",
-  "Hide worktrees": "收起工作树",
   "detached": "游离",
   "Worktrees of {0}": "{0} 的工作树",
-  "{0} no longer exists.": "{0} 已不存在。"
+  "{0} no longer exists.": "{0} 已不存在。",
+  "Show or hide worktrees": "展开或收起工作树"
 }

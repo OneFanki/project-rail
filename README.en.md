@@ -66,10 +66,11 @@ remove it from the list.
 
 ### Worktrees
 
-When a project is a git repository, its worktrees are folded under the card, with the count in the
-gutter on the left.
+When a project is a git repository, hovering its badge swaps the initials for a chevron; click it to
+fold the worktrees out under the card. The badge is the button, so the target is the whole 30px tile
+rather than a small arrow beside it.
 
-- Click the count to expand; click a branch to open it — no need to pin each worktree separately
+- Click a branch to open it — no need to pin each worktree separately
 - The branch is the label; a detached HEAD shows the short commit instead
 - Middle-click opens in a new window; the context menu offers both window modes plus Reveal
 - Typing a branch name in the search box expands the list and shows only the matches

@@ -51,9 +51,8 @@
   "Ungrouped": "Ungrouped",
   "Empty": "Empty",
   "WORKTREE": "WORKTREE",
-  "Show worktrees": "Show worktrees",
-  "Hide worktrees": "Hide worktrees",
   "detached": "detached",
   "Worktrees of {0}": "Worktrees of {0}",
-  "{0} no longer exists.": "{0} no longer exists."
+  "{0} no longer exists.": "{0} no longer exists.",
+  "Show or hide worktrees": "Show or hide worktrees"
 }

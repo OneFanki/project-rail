@@ -336,16 +336,18 @@ results.alignment = scenario(
   const lefts = [...document.querySelectorAll(".card .badge")]
     .map((badge) => Math.round(badge.getBoundingClientRect().left));
   results.badgeLefts = [...new Set(lefts)];
-  results.gutters = document.querySelectorAll(".wt-gutter").length;
+  results.toggles = document.querySelectorAll(".badge.toggle").length;
   results.cards = document.querySelectorAll(".card").length;
 
-  // The worktree rows must sit to the right of the card's own badge, or the
-  // nesting reads backwards.
-  document.querySelector(".wt-toggle").click();
-  const badgeLeft = Math.round(document.querySelector(".card .badge").getBoundingClientRect().left);
+  // The guide line should run down from the middle of the badge above it.
+  document.querySelector(".badge.toggle").click();
+  const badge = document.querySelector(".card .badge").getBoundingClientRect();
+  const badgeLeft = Math.round(badge.left);
+  const badgeMid = Math.round(badge.left + badge.width / 2);
   const guideLeft = Math.round(document.querySelector(".wt-list").getBoundingClientRect().left);
   const labelLeft = Math.round(document.querySelector(".wt-branch").getBoundingClientRect().left);
   results.badgeLeft = badgeLeft;
+  results.badgeMid = badgeMid;
   results.guideLeft = guideLeft;
   results.labelLeft = labelLeft;
 `,
@@ -358,10 +360,10 @@ results.worktreeToggle = scenario(
   const block = document.querySelector(".card-block");
   results.collapsedByDefault = !block.classList.contains("expanded");
   results.listHidden = getComputedStyle(block.querySelector(".wt-list")).display === "none";
-  block.querySelector(".wt-toggle").click();
+  block.querySelector(".badge.toggle").click();
   results.expandedAfterClick = block.classList.contains("expanded");
   results.listShown = getComputedStyle(block.querySelector(".wt-list")).display !== "none";
-  block.querySelector(".wt-toggle").click();
+  block.querySelector(".badge.toggle").click();
   results.collapsedAgain = !block.classList.contains("expanded");
 `,
 );
@@ -370,7 +372,7 @@ results.worktreeToggle = scenario(
 results.worktreeClick = scenario(
   "wtclick",
   `
-  document.querySelector(".card-block .wt-toggle").click();
+  document.querySelector(".card-block .badge.toggle").click();
   const row = document.querySelector(".wt-row");
   row.dispatchEvent(new MouseEvent("click", {bubbles:true}));
   const sent = window.__messages.filter(m => m.type === "openWorktree");
@@ -455,9 +457,9 @@ check(
   String(results.dragGroup.before),
 );
 check(
-  "every card has a gutter, so badges line up",
-  results.alignment.gutters === results.alignment.cards,
-  `${results.alignment.gutters} gutters for ${results.alignment.cards} cards`,
+  "only cards with worktrees expose a toggle",
+  results.alignment.toggles > 0 && results.alignment.toggles < results.alignment.cards,
+  `${results.alignment.toggles} toggles for ${results.alignment.cards} cards`,
 );
 check(
   "all badges share one left edge",
@@ -465,9 +467,9 @@ check(
   JSON.stringify(results.alignment.badgeLefts),
 );
 check(
-  "the worktree guide lines up with the badge column",
-  Math.abs(results.alignment.guideLeft - results.alignment.badgeLeft) <= 1,
-  `guide ${results.alignment.guideLeft} vs badge ${results.alignment.badgeLeft}`,
+  "the worktree guide runs down from the badge's centre",
+  Math.abs(results.alignment.guideLeft - results.alignment.badgeMid) <= 1,
+  `guide ${results.alignment.guideLeft} vs badge centre ${results.alignment.badgeMid}`,
 );
 check(
   "worktree labels sit to the right of the card's badge",
