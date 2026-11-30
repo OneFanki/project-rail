@@ -66,8 +66,12 @@ export class ProjectStore {
   }
 
   /**
-   * Appends new paths to the front of the list, skipping ones already pinned.
+   * Appends new paths to the end of the list, skipping ones already pinned.
    * Returns the entries actually added, so the caller can report the rest.
+   *
+   * Appending rather than prepending keeps the list stable as it grows: a new
+   * entry lands where the user just looked, instead of pushing every existing
+   * card down one row.
    */
   async add(paths: string[], group = ""): Promise<Project[]> {
     const state = this.read();
@@ -78,7 +82,7 @@ export class ProjectStore {
         continue;
       }
       const project: Project = { path, group };
-      state.projects.unshift(project);
+      state.projects.push(project);
       added.push(project);
     }
 
@@ -109,6 +113,72 @@ export class ProjectStore {
       entry.path === path ? { ...entry, group } : entry,
     );
     await this.write({ ...state, projects });
+  }
+
+  /**
+   * Moves a project into `group` and places it before `before`.
+   *
+   * `before` names the project that should end up directly below this one, or is
+   * `""` to append at the end of the group. Naming the neighbour rather than
+   * passing an index keeps the webview out of index arithmetic: an index would
+   * have to mean "position within the destination group", which changes the
+   * instant the project leaves its old group.
+   *
+   * The stored list is one flat array; order within a group is the relative
+   * order of its members in that array. Inserting before a named member is what
+   * carries that over without rewriting every other entry.
+   */
+  async moveProject(path: string, group: string, before: string): Promise<void> {
+    const state = this.read();
+    const moving = state.projects.find((entry) => entry.path === path);
+    if (!moving) {
+      return;
+    }
+    if (group !== "" && !state.groups.includes(group)) {
+      state.groups.push(group);
+    }
+
+    const rest = state.projects.filter((entry) => entry.path !== path);
+    const updated: Project = { ...moving, group };
+
+    const anchor = before === "" ? undefined : rest.find((entry) => entry.path === before);
+    if (anchor) {
+      rest.splice(rest.indexOf(anchor), 0, updated);
+    } else {
+      // Append after the group's current last member. When the group is empty
+      // the end of the array is the only sensible spot, since a group with one
+      // member renders the same wherever its entry sits in the flat list.
+      const members = rest.filter((entry) => entry.group === group);
+      const last = members.at(-1);
+      if (last) {
+        rest.splice(rest.indexOf(last) + 1, 0, updated);
+      } else {
+        rest.push(updated);
+      }
+    }
+
+    await this.write({ ...state, projects: rest });
+  }
+
+  /**
+   * Moves a group before `before` in the sidebar order, or to the end when
+   * `before` is `""` or names a group that no longer exists.
+   */
+  async moveGroup(name: string, before: string): Promise<void> {
+    const state = this.read();
+    if (!state.groups.includes(name)) {
+      return;
+    }
+
+    const next = state.groups.filter((entry) => entry !== name);
+    const index = before === "" ? -1 : next.indexOf(before);
+    if (index === -1) {
+      next.push(name);
+    } else {
+      next.splice(index, 0, name);
+    }
+
+    await this.write({ ...state, groups: next });
   }
 
   async createGroup(name: string): Promise<void> {

@@ -102,6 +102,14 @@ export type WebviewToHost =
    * ask which group is meant: the pointer already said it.
    */
   | { type: "moveToGroup"; path: string }
+  /**
+   * Moves a project into `group` and places it before `before` (a project path,
+   * or `""` for the end of the group). Sent by drag and drop, where the pointer
+   * already said both the destination and the position.
+   */
+  | { type: "moveProject"; path: string; group: string; before: string }
+  /** Moves a group before `before` (a group name, or `""` for the end). */
+  | { type: "moveGroup"; group: string; before: string }
   | { type: "setGroup"; path: string; group: string }
   | { type: "toggleGroup"; group: string };
 
