@@ -49,5 +49,11 @@
   "No project matches this search.": "No project matches this search.",
   "Add an existing folder...": "Add an existing folder...",
   "Ungrouped": "Ungrouped",
-  "Empty": "Empty"
+  "Empty": "Empty",
+  "WORKTREE": "WORKTREE",
+  "Show worktrees": "Show worktrees",
+  "Hide worktrees": "Hide worktrees",
+  "detached": "detached",
+  "Worktrees of {0}": "Worktrees of {0}",
+  "{0} no longer exists.": "{0} no longer exists."
 }

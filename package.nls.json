@@ -18,5 +18,5 @@
   "cmd.moveToGroup": "Move Project to Group...",
   "cmd.refresh": "Refresh",
   "config.title": "Project Rail",
-  "config.openInNewWindow": "Open projects in a new window when clicking a card. Disabled replaces the workspace of the current window. The context menu always offers both actions, whatever this is set to."
+  "config.openInNewWindow": "Always open a project in a new window, even when the current window has no folder open.\n\nOff by default, which means: a window with nothing open takes the project, and a window that already has a folder opens the project in a new one — so a plain click never replaces work you have in front of you. The context menu always offers both actions regardless of this setting."
 }

@@ -6,12 +6,30 @@
 // there is at best dead weight. This reads the archive instead of trusting the
 // ignore file, because the check has to fail on what actually shipped.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
-const vsix = process.argv[2];
+/**
+ * The package to check: the one named on the command line, or else the newest
+ * `.vsix` in the repository root. Deriving it means a version bump does not also
+ * require editing the npm script that calls this.
+ */
+function resolveTarget() {
+  const explicit = process.argv[2];
+  if (explicit) return explicit;
+
+  const candidates = readdirSync(".").filter((name) => name.endsWith(".vsix"));
+  if (candidates.length === 0) return "";
+
+  // Highest version wins: the file just built is the one to inspect.
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  const expected = `project-rail-${manifest.version}.vsix`;
+  return candidates.includes(expected) ? expected : candidates.sort().at(-1);
+}
+
+const vsix = resolveTarget();
 
 if (!vsix || !existsSync(vsix)) {
-  console.error(`Usage: node scripts/check-vsix.mjs <file.vsix>  (got: ${vsix ?? "nothing"})`);
+  console.error(`Usage: node scripts/check-vsix.mjs [file.vsix]  (found: ${vsix || "none"})`);
   process.exit(2);
 }
 

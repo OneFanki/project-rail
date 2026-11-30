@@ -2,7 +2,7 @@
   "name": "project-rail",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "OneFanki",
   "license": "MIT",
   "author": {
@@ -169,7 +169,7 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run",
     "vscode:prepublish": "node build.mjs --production",
-    "package": "vsce package && node scripts/check-vsix.mjs project-rail-0.0.1.vsix",
+    "package": "vsce package && node scripts/check-vsix.mjs",
     "publish:marketplace": "vsce publish --oidc",
     "check:l10n": "node scripts/check-l10n.mjs",
     "test:ui": "node scripts/test-ui.mjs",
