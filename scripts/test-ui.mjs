@@ -338,6 +338,16 @@ results.alignment = scenario(
   results.badgeLefts = [...new Set(lefts)];
   results.gutters = document.querySelectorAll(".wt-gutter").length;
   results.cards = document.querySelectorAll(".card").length;
+
+  // The worktree rows must sit to the right of the card's own badge, or the
+  // nesting reads backwards.
+  document.querySelector(".wt-toggle").click();
+  const badgeLeft = Math.round(document.querySelector(".card .badge").getBoundingClientRect().left);
+  const guideLeft = Math.round(document.querySelector(".wt-list").getBoundingClientRect().left);
+  const labelLeft = Math.round(document.querySelector(".wt-branch").getBoundingClientRect().left);
+  results.badgeLeft = badgeLeft;
+  results.guideLeft = guideLeft;
+  results.labelLeft = labelLeft;
 `,
 );
 
@@ -453,6 +463,16 @@ check(
   "all badges share one left edge",
   results.alignment.badgeLefts.length === 1,
   JSON.stringify(results.alignment.badgeLefts),
+);
+check(
+  "the worktree guide lines up with the badge column",
+  Math.abs(results.alignment.guideLeft - results.alignment.badgeLeft) <= 1,
+  `guide ${results.alignment.guideLeft} vs badge ${results.alignment.badgeLeft}`,
+);
+check(
+  "worktree labels sit to the right of the card's badge",
+  results.alignment.labelLeft > results.alignment.badgeLeft,
+  `label ${results.alignment.labelLeft} vs badge ${results.alignment.badgeLeft}`,
 );
 
 // Worktrees

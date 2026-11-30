@@ -431,6 +431,11 @@ button { font-family: inherit; font-size: inherit; }
 .card.missing { opacity: 0.6; }
 .card.dragging { opacity: 0.4; }
 
+/* An expanded card keeps its own surface while the worktrees below are visibly
+   subordinate: without this the child rows sit on the same background as the
+   card and the two read as one block. */
+.card-block.expanded > .card { background: var(--vscode-list-hoverBackground); }
+
 /* The expander column holds the worktree toggle and the badge stacked, so a card
    with worktrees lines its name up with a card that has none. */
 /* The gutter is reserved on every card, whether or not the project has
@@ -484,14 +489,14 @@ button { font-family: inherit; font-size: inherit; }
   letter-spacing: 0;
 }
 
-/* The worktree list hangs off a vertical rule that lines up with the badge, so
-   the nesting is visible even when every row is the same colour. */
+/* The guide line sits under the badge column (card padding 7 + gutter 24 + gap 5),
+   so the worktrees read as children of the card above rather than as rows that
+   start further left than their parent. */
 .wt-list {
   display: none;
-  margin: -1px 0 4px 0;
-  padding-left: 9px;
+  margin: -1px 0 4px 36px;
+  padding-left: 10px;
   border-left: 1px solid var(--vscode-tree-indentGuidesStroke, rgba(128, 128, 128, 0.35));
-  margin-left: 15px;
 }
 
 .card-block.expanded .wt-list { display: block; }
