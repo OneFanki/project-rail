@@ -435,14 +435,61 @@ button { font-family: inherit; font-size: inherit; }
 .card-block.expanded > .card { background: var(--vscode-list-hoverBackground); }
 
 /* The badge doubles as the expand control for cards that have worktrees.
-   Hovering swaps the initials for a chevron, so the affordance appears on the
-   thing that gets clicked: a 30px tile instead of a 24px sliver beside it, and
-   no extra column — which is also why every badge lines up without reserving a
-   gutter. */
+   Swapping the initials for a chevron alone was too subtle: nothing said the
+   badge could be clicked until the pointer was already on it, and then the only
+   change was the glyph. Three cues now cooperate:
+     - a small corner wedge, always visible, marks the badge as expandable;
+     - hover lifts the tile (scale + shadow + ring), so the whole block reads as
+       a button rather than a label;
+     - the glyph swaps to a chevron.
+   The click target is the whole 30px tile, which is also why no extra column is
+   needed and every badge lines up. */
 .badge .badge-chevron { display: none; }
 
-.badge.toggle { cursor: pointer; }
-.badge.toggle:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+.badge.toggle {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 100ms ease, box-shadow 100ms ease;
+}
+
+/* Corner wedge: the always-on hint that this tile opens something. White rather
+   than currentColor because the badge's text colour is white already and the
+   wedge sits on the project's own colour, which can be light. */
+.badge.toggle::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 0 9px 9px;
+  border-color: transparent transparent rgba(255, 255, 255, 0.9) transparent;
+}
+
+.card-block:hover .badge.toggle,
+.badge.toggle:focus-visible {
+  transform: scale(1.1);
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.55);
+  outline: 2px solid var(--vscode-foreground);
+  outline-offset: 1px;
+}
+
+.card-block:hover .badge.toggle::after,
+.badge.toggle:focus-visible::after,
+.card-block.expanded .badge.toggle::after { display: none; }
+
+/* Expanded cards keep the ring, so an open list says so without hovering. */
+.card-block.expanded .badge.toggle {
+  outline: 2px solid var(--vscode-descriptionForeground);
+  outline-offset: 1px;
+}
+
+/* While open the chevron stays put instead of falling back to the initials:
+   an open card should look open even when the pointer leaves it. */
+.card-block.expanded .badge.toggle .badge-text { display: none; }
+.card-block.expanded .badge.toggle .badge-chevron { display: block; }
 
 .card-block:hover .badge.toggle .badge-text,
 .badge.toggle:focus-visible .badge-text { display: none; }

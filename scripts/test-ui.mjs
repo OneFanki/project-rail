@@ -358,13 +358,29 @@ results.worktreeToggle = scenario(
   "wttoggle",
   `
   const block = document.querySelector(".card-block");
+  const badge = block.querySelector(".badge.toggle");
   results.collapsedByDefault = !block.classList.contains("expanded");
   results.listHidden = getComputedStyle(block.querySelector(".wt-list")).display === "none";
-  block.querySelector(".badge.toggle").click();
+
+  // The corner wedge is what tells the user the badge is clickable before they
+  // hover; it must be present in the resting state.
+  results.wedge = getComputedStyle(badge, "::after").borderBottomWidth !== "0px";
+
+  results.initialsVisible = getComputedStyle(badge.querySelector(".badge-text")).display !== "none";
+  results.chevronHidden  = getComputedStyle(badge.querySelector(".badge-chevron")).display === "none";
+
+  badge.click();
   results.expandedAfterClick = block.classList.contains("expanded");
   results.listShown = getComputedStyle(block.querySelector(".wt-list")).display !== "none";
-  block.querySelector(".badge.toggle").click();
+  // An open card shows the chevron without needing the pointer on it.
+  results.chevronShownWhenOpen = getComputedStyle(badge.querySelector(".badge-chevron")).display !== "none";
+  results.initialsHiddenWhenOpen = getComputedStyle(badge.querySelector(".badge-text")).display === "none";
+  // And keeps a ring so it reads as open at a glance.
+  results.ringWhenOpen = getComputedStyle(badge).outlineStyle !== "none";
+
+  badge.click();
   results.collapsedAgain = !block.classList.contains("expanded");
+  results.initialsBack = getComputedStyle(badge.querySelector(".badge-text")).display !== "none";
 `,
 );
 
@@ -480,9 +496,23 @@ check(
 // Worktrees
 check("worktrees are collapsed by default", results.worktreeToggle.collapsedByDefault);
 check("a collapsed worktree list is not displayed", results.worktreeToggle.listHidden);
-check("the toggle expands the list", results.worktreeToggle.expandedAfterClick);
+check(
+  "the badge shows a corner wedge while resting, before any hover",
+  results.worktreeToggle.wedge,
+);
+check(
+  "the resting badge shows initials, not a chevron",
+  results.worktreeToggle.initialsVisible && results.worktreeToggle.chevronHidden,
+);
+check("the badge expands the list", results.worktreeToggle.expandedAfterClick);
 check("the expanded list is displayed", results.worktreeToggle.listShown);
-check("the toggle collapses it again", results.worktreeToggle.collapsedAgain);
+check(
+  "an open card keeps its chevron without hovering",
+  results.worktreeToggle.chevronShownWhenOpen && results.worktreeToggle.initialsHiddenWhenOpen,
+);
+check("an open card keeps a ring", results.worktreeToggle.ringWhenOpen);
+check("the badge collapses the list again", results.worktreeToggle.collapsedAgain);
+check("collapsing restores the initials", results.worktreeToggle.initialsBack);
 check("clicking a worktree opens the worktree", results.worktreeClick.count === 1);
 check(
   "the worktree path is the one that was clicked",
